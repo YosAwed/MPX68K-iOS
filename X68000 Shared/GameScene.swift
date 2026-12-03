@@ -3175,7 +3175,13 @@ extension GameScene {
             if let characters = event.characters, !characters.isEmpty {
                 joycard?.handleCharacterInput(String(characters.first!), false)
             }
-            if shouldForwardToX68KeyboardInJoycardMode(event) {
+            // Forward releases of special keys (F-keys, arrows) too: they
+            // produce no printable character, so the check above misses
+            // them, and a key pressed in keyboard mode would otherwise stay
+            // held in the guest after switching to joycard mode. A release
+            // for a key that was never forwarded is a no-op in the core.
+            if shouldForwardToX68KeyboardInJoycardMode(event)
+                || getMacKeyToX68KeyTableIndex(event.keyCode) != 0 {
                 handleX68KeyboardInput(event, isKeyDown: false)
             }
         case .keyboard:
