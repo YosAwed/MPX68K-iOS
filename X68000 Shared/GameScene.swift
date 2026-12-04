@@ -3179,6 +3179,17 @@ extension GameScene {
         }
     }
     
+    override func flagsChanged(with event: NSEvent) {
+        // SHIFT release has no keyUp event of its own, and in joycard mode
+        // most keys are not forwarded to handleX68KeyboardInput, so its SHIFT
+        // cleanup may never run: release guest SHIFT here when the physical
+        // Shift goes up.
+        if !event.modifierFlags.contains(.shift) && isShiftKeyPressed {
+            X68000_Key_Up(0x1e1)
+            isShiftKeyPressed = false
+        }
+    }
+
     override func keyUp(with event: NSEvent) {
         // Skip Tab key for mode toggle - DISABLED
         // if event.keyCode == 48 { // Tab key
