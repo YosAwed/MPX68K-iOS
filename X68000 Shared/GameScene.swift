@@ -59,6 +59,10 @@ class GameScene: SKScene {
     
     // シフトキーの状態を追跡
     private var isShiftKeyPressed = false
+    /// KeyTable index each host key (by macOS keyCode) pressed in the guest
+    /// through handleX68KeyboardInput. A key-up releases exactly the guest key
+    /// its own key-down pressed, in either input mode.
+    private var hostPressedKeys: [UInt16: UInt32] = [:]
     
     fileprivate var label: SKLabelNode?
     fileprivate var labelStatus: SKLabelNode?
@@ -3120,45 +3124,59 @@ extension GameScene {
             }
         }
         
+        if isKeyDown {
+            if let index = keyTableIndex(for: event) {
+                pressHostKey(event.keyCode, index: index)
+            }
+        } else {
+            releaseHostKey(event.keyCode)
+        }
+    }
+
+    /// The KeyTable index a key-down sends: special keys first, then the
+    /// printable character (so Shift combinations map correctly), then the
+    /// physical key's base character.
+    private func keyTableIndex(for event: NSEvent) -> UInt32? {
         // 最初に特殊キー（文字なし）をチェック
         let x68KeyTableIndex = getMacKeyToX68KeyTableIndex(event.keyCode)
         if x68KeyTableIndex != 0 {
-            // print("🐛 Using special key KeyTable index: \(x68KeyTableIndex) for keyCode: \(event.keyCode)")
-            if isKeyDown {
-                X68000_Key_Down(x68KeyTableIndex)
-            } else {
-                X68000_Key_Up(x68KeyTableIndex)
-            }
-            return
+            return x68KeyTableIndex
         }
-
         // Use character-based processing to handle shift key combinations correctly
         if let characters = event.characters,
            let char = characters.first,
            let ascii = char.asciiValue,
            ascii >= 32 && ascii <= 126 { // printable ASCII range
-            // print("🟢 Using character mapping: '\(char)' ASCII: \(ascii) for keyCode: \(event.keyCode)")
-            if isKeyDown {
-                X68000_Key_Down(UInt32(ascii))
-            } else {
-                X68000_Key_Up(UInt32(ascii))
-            }
-            return
+            return UInt32(ascii)
         }
-
         // フォールバック: 物理キーベースのマッピング（修飾キーに依存しない基本文字）
         if let baseChar = getBaseCharacterForKeyCode(event.keyCode),
            let ascii = baseChar.asciiValue {
-            // print("🐛 Using physical key mapping: '\(baseChar)' ASCII: \(ascii) for keyCode: \(event.keyCode)")
-            if isKeyDown {
-                X68000_Key_Down(UInt32(ascii))
-            } else {
-                X68000_Key_Up(UInt32(ascii))
-            }
-            return
+            return UInt32(ascii)
         }
-        
-        // print("🐛 Unmapped macOS keyCode: \(event.keyCode)")
+        return nil
+    }
+
+    private func pressHostKey(_ keyCode: UInt16, index: UInt32) {
+        if let previous = hostPressedKeys[keyCode], previous != index {
+            // The same physical key now resolves to another guest key (for
+            // example Shift changed during auto-repeat): release the old one.
+            releaseHostKey(keyCode)
+        }
+        hostPressedKeys[keyCode] = index
+        X68000_Key_Down(index)
+    }
+
+    /// Releases the guest key this host key pressed, unless another held host
+    /// key still holds the same guest key. A host key that pressed nothing
+    /// (for example one used only by the joycard) releases nothing: this
+    /// core's Keyboard_KeyUp sends a break code whether or not the key is
+    /// down, so an unrecorded release must not reach it.
+    private func releaseHostKey(_ keyCode: UInt16) {
+        guard let index = hostPressedKeys.removeValue(forKey: keyCode) else { return }
+        if !hostPressedKeys.values.contains(index) {
+            X68000_Key_Up(index)
+        }
     }
     
     override func keyUp(with event: NSEvent) {
@@ -3175,13 +3193,16 @@ extension GameScene {
             if let characters = event.characters, !characters.isEmpty {
                 joycard?.handleCharacterInput(String(characters.first!), false)
             }
-            // Forward releases of special keys (F-keys, arrows) too: they
-            // produce no printable character, so the check above misses
-            // them, and a key pressed in keyboard mode would otherwise stay
-            // held in the guest after switching to joycard mode. A release
-            // for a key that was never forwarded is a no-op in the core.
+            // Also forward the release of any key that keyboard mode pressed
+            // in the guest (special keys, letters, digits, symbols): if the
+            // mode was switched before it was released, it would otherwise
+            // stay held in the guest. handleX68KeyboardInput releases exactly
+            // the guest key that this host key's own key-down pressed. A key
+            // used only by the joycard pressed nothing and is not forwarded,
+            // so it sends no break code and cannot clear a guest key another
+            // host key still holds.
             if shouldForwardToX68KeyboardInJoycardMode(event)
-                || getMacKeyToX68KeyTableIndex(event.keyCode) != 0 {
+                || hostPressedKeys[event.keyCode] != nil {
                 handleX68KeyboardInput(event, isKeyDown: false)
             }
         case .keyboard:
