@@ -1300,7 +1300,13 @@ final class GameViewController: UIViewController {
     private func presentDiskPicker() {
         presentDocumentPicker(contentTypes: Self.diskContentTypes, allowsMultipleSelection: false) { [weak self] urls in
             guard let self, let url = urls?.first else { return }
-            self.load(self.importIntoDocuments(url))
+            // Mount like the disk menu does. load(_:) goes through FileSystem's security-scoped
+            // loader, which gives up on a file already inside our own Documents folder.
+            let imported = self.importIntoDocuments(url)
+            let ext = imported.pathExtension.lowercased()
+            let kind: DiskLibraryViewController.Kind =
+                DiskLibraryViewController.Kind.hardDisk.extensions.contains(ext) ? .hardDisk : .floppy
+            self.mount(imported, kind: kind, drive: 0)
         }
     }
 
