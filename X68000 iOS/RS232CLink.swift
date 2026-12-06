@@ -43,8 +43,8 @@ final class RS232CLink {
     #if DEBUG && targetEnvironment(simulator)
     /// -debugLinkDelayMs <ms> [-debugLinkJitterMs <ms>]: hold outgoing bytes this long (plus a
     /// random part, order kept), so two simulators see a device-to-device Wi-Fi round trip.
-    private let debugDelay = UserDefaults.standard.double(forKey: "debugLinkDelayMs") / 1000
-    private let debugJitter = UserDefaults.standard.double(forKey: "debugLinkJitterMs") / 1000
+    private let debugDelay = max(0, UserDefaults.standard.double(forKey: "debugLinkDelayMs") / 1000)
+    private let debugJitter = max(0, UserDefaults.standard.double(forKey: "debugLinkJitterMs") / 1000)
     private var debugLastSend = DispatchTime.now()
     #endif
 
