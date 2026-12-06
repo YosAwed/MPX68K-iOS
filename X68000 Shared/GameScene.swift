@@ -74,7 +74,10 @@ class GameScene: SKScene {
     private var crtVignetteNode: SKEffectNode?
     private var crtCurvatureNode: SKEffectNode?
     private var crtEffectRoot: SKNode?
+    #if os(macOS)
+    // iOS draws scanlines in the screen shader (CRTFilterManager) instead
     private var scanlineOverlay: SKSpriteNode?
+    #endif
     private var noiseOverlay: SKSpriteNode?
     private var noiseUpdateFrameCount = 0
     private let noiseUpdateIntervalFrames = 4
@@ -711,7 +714,9 @@ class GameScene: SKScene {
         // Ensure overlays/filters reflect preset (including OFF)
         if crtEffectRoot != nil {
             let s = currentCRTSettings()
+            #if os(macOS)
             scanlineOverlay?.alpha = CGFloat(max(0.0, min(1.0, s.scanlineIntensity * 0.8)))
+            #endif
             noiseOverlay?.alpha = CGFloat(max(0.0, min(1.0, s.noiseIntensity * 0.25)))
             rebuildOverlaysIfNeeded(size: spr.size)
             rebuildCornerVignetteIfNeeded(size: spr.size, intensity: s.vignetteIntensity)
@@ -748,7 +753,9 @@ class GameScene: SKScene {
         applyCIEffectsForCurrentCRT()
         // Overlays: scanlines/noise/corner vignette
         if crtEffectRoot != nil {
+            #if os(macOS)
             scanlineOverlay?.alpha = CGFloat(max(0.0, min(1.0, settings.scanlineIntensity * 0.8)))
+            #endif
             noiseOverlay?.alpha = CGFloat(max(0.0, min(1.0, settings.noiseIntensity * 0.25)))
             rebuildOverlaysIfNeeded(size: spr.size)
             rebuildCornerVignetteIfNeeded(size: spr.size, intensity: settings.vignetteIntensity)
@@ -1950,25 +1957,24 @@ class GameScene: SKScene {
     /// Feeds the screen shader the number of device pixels one X68000 dot covers on each
     /// texture axis, so it can draw every dot at the same width (sharp bilinear). Measured
     /// through the scene -> view conversion, so it follows aspect-fit scaling, device
-    /// rotation, tate rotation and window resizes without special cases.
+    /// rotation, tate rotation and layout changes without special cases. iOS only: macOS
+    /// keeps plain nearest sampling.
     private func updateScreenGeometryUniforms() {
+        #if os(iOS)
         guard let view = self.view, w > 0, h > 0 else { return }
         let o = convertPoint(toView: .zero)
         let px = convertPoint(toView: CGPoint(x: 1, y: 0))
         let py = convertPoint(toView: CGPoint(x: 0, y: 1))
         let viewPerSceneX = hypot(px.x - o.x, px.y - o.y)
         let viewPerSceneY = hypot(py.x - o.x, py.y - o.y)
-        #if os(iOS)
         let backing = view.contentScaleFactor
-        #else
-        let backing = view.window?.backingScaleFactor ?? NSScreen.main?.backingScaleFactor ?? 2.0
-        #endif
         let c = abs(cos(spr.zRotation))
         let s = abs(sin(spr.zRotation))
         let scaleX = abs(spr.xScale) * (c * viewPerSceneX + s * viewPerSceneY) * backing
         let scaleY = abs(spr.yScale) * (s * viewPerSceneX + c * viewPerSceneY) * backing
         crtFilter.setScreenGeometry(sourceSize: vector_float2(Float(w), Float(h)),
                                     outputScale: vector_float2(Float(scaleX), Float(scaleY)))
+        #endif
     }
 
     private func applyCIEffectsForCurrentCRT() {
@@ -2033,15 +2039,35 @@ class GameScene: SKScene {
     // MARK: - Overlays (Scanlines / Noise)
     private func rebuildOverlaysIfNeeded(size: CGSize) {
         guard size != .zero else { return }
+        #if os(macOS)
+        if size == lastOverlaySize, scanlineOverlay != nil, noiseOverlay != nil { return }
+        #else
         if size == lastOverlaySize, noiseOverlay != nil { return }
+        #endif
         lastOverlaySize = size
 
         // Remove old
+        #if os(macOS)
         scanlineOverlay?.removeFromParent(); scanlineOverlay = nil
+        #endif
         noiseOverlay?.removeFromParent(); noiseOverlay = nil
 
+        #if os(macOS)
+        // Build scanline texture matching emulator drawable size
+        if let tex = makeScanlineTexture(width: Int(size.width), height: Int(size.height), pitch: max(1, Int(currentCRTSettings().scanlinePitch))) {
+            let node = SKSpriteNode(texture: tex, size: size)
+            node.zPosition = 1
+            // Use alpha blend to avoid total blackout at high intensity
+            node.blendMode = .alpha
+            // Slightly stronger than before but still safe
+            node.alpha = CGFloat(min(1.0, currentCRTSettings().scanlineIntensity * 0.8))
+            crtEffectRoot?.addChild(node)
+            scanlineOverlay = node
+        }
+        #else
         // Scanlines are drawn by the screen shader (CRTFilterManager) instead of an overlay:
         // a 1-row texture stretched by a non-integer factor beats against the display pixels.
+        #endif
         // Build noise overlay (small texture, tiled by scaling)
         if let tex = makeNoiseTexture(width: 128, height: 128) {
             let node = SKSpriteNode(texture: tex, size: size)
@@ -2054,6 +2080,43 @@ class GameScene: SKScene {
         }
         syncOverlaysTransformToSprite()
     }
+
+    #if os(macOS)
+    private func makeScanlineTexture(width: Int, height: Int, pitch: Int) -> SKTexture? {
+        guard width > 0 && height > 0 else { return nil }
+        let bytesPerPixel = 4
+        let count = width * height * bytesPerPixel
+        var data = [UInt8](repeating: 0, count: count)
+        for y in 0..<height {
+            let isDark = ((y / max(1, pitch)) % 2) == 1
+            let alpha: UInt8 = isDark ? 140 : 0  // a bit stronger, works well with alpha blend
+            var idx = y * width * bytesPerPixel
+            for _ in 0..<width {
+                data[idx+0] = 0   // black
+                data[idx+1] = 0
+                data[idx+2] = 0
+                data[idx+3] = alpha
+                idx += 4
+            }
+        }
+        var local = data // create mutable copy for provider lifetime
+        let provider = CGDataProvider(data: NSData(bytes: &local, length: count))!
+        let cgimg = CGImage(
+            width: width,
+            height: height,
+            bitsPerComponent: 8,
+            bitsPerPixel: 32,
+            bytesPerRow: width * bytesPerPixel,
+            space: CGColorSpaceCreateDeviceRGB(),
+            bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.premultipliedLast.rawValue),
+            provider: provider,
+            decode: nil,
+            shouldInterpolate: false,
+            intent: .defaultIntent
+        )
+        return cgimg.map { SKTexture(cgImage: $0) }
+    }
+    #endif
 
     private func makeNoiseTexture(width: Int, height: Int) -> SKTexture? {
         guard width > 0 && height > 0 else { return nil }
@@ -2106,12 +2169,14 @@ class GameScene: SKScene {
 
     private func syncOverlaysTransformToSprite() {
         guard crtEffectRoot != nil else { return }
+        #if os(macOS)
         if let sl = scanlineOverlay {
             sl.position = spr.position
             sl.zRotation = spr.zRotation
             sl.xScale = spr.xScale
             sl.yScale = spr.yScale
         }
+        #endif
         if let nz = noiseOverlay {
             nz.position = spr.position
             nz.zRotation = spr.zRotation
@@ -2285,6 +2350,9 @@ class GameScene: SKScene {
         redFx.addChild(redSprite)
         redFx.zPosition = 3
         redSprite.blendMode = .add
+        #if os(iOS)
+        crtFilter.attachSharpSampling(to: redSprite) // same even dot widths as the screen
+        #endif
         crtEffectRoot?.addChild(redFx)
         chromaRedNode = redFx
         chromaRedSprite = redSprite
@@ -2306,6 +2374,9 @@ class GameScene: SKScene {
         blueFx.addChild(blueSprite)
         blueFx.zPosition = 4
         blueSprite.blendMode = .add
+        #if os(iOS)
+        crtFilter.attachSharpSampling(to: blueSprite)
+        #endif
         crtEffectRoot?.addChild(blueFx)
         chromaBlueNode = blueFx
         chromaBlueSprite = blueSprite
@@ -2408,7 +2479,9 @@ class GameScene: SKScene {
                                  alpha: superManager.settings.alpha)
         // When superimpose is enabled, hide full-screen overlays that would cover holes
         if superManager.settings.enabled {
+            #if os(macOS)
             scanlineOverlay?.alpha = 0.0
+            #endif
             noiseOverlay?.alpha = 0.0
             cornerVignetteOverlay?.alpha = 0.0
             // Disable SKEffectNode filters so alpha from spr is preserved
@@ -2423,7 +2496,9 @@ class GameScene: SKScene {
         } else {
             // Restore overlay alphas from current CRT settings
             let s = currentCRTSettings()
+            #if os(macOS)
             scanlineOverlay?.alpha = CGFloat(min(1.0, s.scanlineIntensity * 0.8))
+            #endif
             noiseOverlay?.alpha = CGFloat(min(1.0, s.noiseIntensity * 0.25))
             // corner vignette texture encodes intensity; leave alpha at 1.0 when present
             cornerVignetteOverlay?.alpha = 1.0
