@@ -19,6 +19,7 @@
 #include <arpa/inet.h>
 #include <sys/ioctl.h>
 #include <sys/time.h>
+#include <time.h>
 #include <sys/termios.h>
 #include <pthread.h>
 #include <stdint.h>
@@ -273,6 +274,12 @@ static DWORD FASTCALL SCC_Int(BYTE irq);
 // finding out what a program expects of the port. Identical lines in a row
 // are counted rather than repeated.
 static int g_scca_trace = 0;
+static double scca_trace_ms(void)
+{
+    struct timespec ts;
+    clock_gettime(CLOCK_MONOTONIC, &ts);
+    return ts.tv_sec * 1000.0 + ts.tv_nsec / 1e6;
+}
 static void scca_trace(const char *what, int reg, int value)
 {
     static char last[48];
@@ -287,8 +294,13 @@ static void scca_trace(const char *what, int reg, int value)
     if (repeats) printf("[scc-a]   (x%d more)\n", repeats);
     repeats = 0;
     strcpy(last, line);
-    printf("[scc-a] %s\n", line);
+    printf("[scc-a] %.1f %s\n", scca_trace_ms(), line);
     fflush(stdout);
+}
+
+void SCC_TraceFrame(void)
+{
+    if (g_scca_trace) printf("[scc-a] %.1f FRAME\n", scca_trace_ms());
 }
 
 // Characters may fill the queue only up to the control reserve.
@@ -353,6 +365,7 @@ void SCC_LinkFeed(const unsigned char *data, int len)
             int type = (int)(ev >> 24);
             s_link.partial_len = 0;
             if (type >= LEV_DATA && type <= LEV_FORMAT) link_push_locked(ev);
+            if (g_scca_trace && type == LEV_DATA) printf("[scc-a] %.1f FEED=%02X\n", scca_trace_ms(), ev & 0xff);
         }
     }
     pthread_mutex_unlock(&s_link_mutex);
@@ -368,6 +381,7 @@ int SCC_LinkDrain(unsigned char *buf, int max)
         s_link.tx_count--;
     }
     pthread_mutex_unlock(&s_link_mutex);
+    if (g_scca_trace && n) printf("[scc-a] %.1f DRAIN %d\n", scca_trace_ms(), n);
     return n;
 }
 

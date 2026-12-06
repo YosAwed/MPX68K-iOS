@@ -869,6 +869,7 @@ void WinX68k_Exec(const long clockMHz, const long vsync)
     WORD scan_vstart = CRTC_VSTART, scan_vend = CRTC_VEND;
     CrtcScanMode scan_mode = CRTC_SCAN_NORMAL;
     CrtcRasterMap scan_map = { 0, 0 };
+    SCC_TraceFrame();
     int KeyIntCnt = 0, MouseIntCnt = 0;
     DWORD t_start = timeGetTime(), t_end;
 

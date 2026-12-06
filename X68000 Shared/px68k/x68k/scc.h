@@ -15,6 +15,7 @@ const char* SCC_GetSlavePath(void);
 
 // RS-232C (channel A) timing: call with the 10 MHz base clocks just executed.
 void SCC_Timer(int clk);
+void SCC_TraceFrame(void);
 
 // RS-232C link to another emulator, wired like a cross cable (TxD-RxD,
 // RTS-CTS, DTR-DSR/DCD). The host moves the wire bytes between the two
