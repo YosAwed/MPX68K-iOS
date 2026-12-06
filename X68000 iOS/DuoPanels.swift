@@ -460,6 +460,8 @@ private final class DriveSlotView: UIView {
 
         // The whole slot is the menu button; the labels sit on top without taking touches.
         menuButton.showsMenuAsPrimaryAction = true
+        // Same item order whichever way the menu opens.
+        menuButton.preferredMenuElementOrder = .fixed
         menuButton.menu = UIMenu(children: [
             UIDeferredMenuElement.uncached { [weak self] completion in
                 completion(self?.menuProvider?() ?? [])
@@ -807,6 +809,8 @@ private final class ModulePanelView: UIView {
         caption.isUserInteractionEnabled = false
 
         menuButton.showsMenuAsPrimaryAction = true
+        // Same item order whichever way the menu opens.
+        menuButton.preferredMenuElementOrder = .fixed
         menuButton.menu = UIMenu(children: [
             UIDeferredMenuElement.uncached { [weak self] completion in
                 completion(self?.menuProvider?() ?? [])

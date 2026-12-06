@@ -865,6 +865,8 @@ final class GameViewController: UIViewController {
         diskButton.layer.cornerRadius = 22
         diskButton.accessibilityLabel = "ディスク"
         diskButton.showsMenuAsPrimaryAction = true
+        // Keep drive 0 above drive 1 even when the menu opens upward (button low on screen).
+        diskButton.preferredMenuElementOrder = .fixed
         // Rebuilt each time it opens so the drive contents are current.
         diskButton.menu = UIMenu(children: [
             UIDeferredMenuElement.uncached { [weak self] completion in
