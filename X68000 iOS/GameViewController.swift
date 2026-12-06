@@ -255,7 +255,8 @@ final class GameViewController: UIViewController {
     /// With either option, Documents/MPX68K/debug-input.txt is read and deleted whenever it appears, so a
     /// script can drive the X68000 (touches sent to the simulator are unreliable). One command per line,
     /// half a second apart, numbers in hex: "joy <bits> [ms]" (joystick 1, held 0.2 s or the given time), "scan <X68000 scancode>"
-    /// (key, held 0.15 s), "fdd0 <file>" / "fdd1 <file>" (put a floppy in that drive), "eject0" / "eject1", "cpu" (print the registers and the code at PC), "wait" (nothing).
+    /// (key, held 0.15 s), "fdd0 <file>" / "fdd1 <file>" (put a floppy in that drive), "eject0" / "eject1", "cpu" (print the registers and the code at PC), "dump <address> <length>"
+    /// (guest memory to dump-<address>.bin), "wait" (nothing).
     ///   -debugRS232CLink YES                        plug in the RS-232C cross cable and log the port to stdout
     private func runDebugLaunchOptions() {
         guard !debugLaunchOptionsDone else { return }
@@ -294,6 +295,18 @@ final class GameViewController: UIViewController {
                                   "d=" + d.map { String(format: "%08X", $0) }.joined(separator: ","),
                                   "a=" + a.map { String(format: "%08X", $0) }.joined(separator: ","),
                                   "code=" + code.joined(separator: " "))
+                        case "dump":
+                            // "dump <address> <length>" (hex): guest memory, big-endian, to dump-<address>.bin.
+                            let length = words.count > 2 ? Int(UInt32(words[2], radix: 16) ?? 0) : 0
+                            var bytes = [UInt8](repeating: 0, count: length)
+                            for i in stride(from: 0, to: length & ~1, by: 2) {
+                                let word = X68000_Monitor_ReadW(value &+ UInt32(i))
+                                bytes[i] = UInt8(word >> 8)
+                                bytes[i + 1] = UInt8(word & 0xff)
+                            }
+                            let out = input.deletingLastPathComponent().appendingPathComponent("dump-\(words[1]).bin")
+                            try? Data(bytes).write(to: out)
+                            print("DUMP \(words[1]) \(length) -> \(out.lastPathComponent)")
                         case "eject0":
                             X68000_EjectFDD(0)
                         case "eject1":
