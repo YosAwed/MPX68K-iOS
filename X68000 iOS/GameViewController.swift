@@ -296,17 +296,23 @@ final class GameViewController: UIViewController {
                                   "a=" + a.map { String(format: "%08X", $0) }.joined(separator: ","),
                                   "code=" + code.joined(separator: " "))
                         case "dump":
-                            // "dump <address> <length>" (hex): guest memory, big-endian, to dump-<address>.bin.
-                            let length = words.count > 2 ? Int(UInt32(words[2], radix: 16) ?? 0) : 0
-                            var bytes = [UInt8](repeating: 0, count: length)
-                            for i in stride(from: 0, to: length & ~1, by: 2) {
-                                let word = X68000_Monitor_ReadW(value &+ UInt32(i))
-                                bytes[i] = UInt8(word >> 8)
-                                bytes[i + 1] = UInt8(word & 0xff)
+                            // "dump <address> <length>" (hex, up to the 16 MB address space): guest memory to dump-<address>.bin.
+                            guard words.count > 2, let count = UInt32(words[2], radix: 16), count <= 0x100_0000 else {
+                                print("DUMP usage: dump <address> <length>")
+                                break
+                            }
+                            let bytes = (0..<count).map { offset -> UInt8 in
+                                let address = value &+ offset
+                                let word = X68000_Monitor_ReadW(address & ~1)
+                                return UInt8(truncatingIfNeeded: address & 1 == 0 ? word >> 8 : word)
                             }
                             let out = input.deletingLastPathComponent().appendingPathComponent("dump-\(words[1]).bin")
-                            try? Data(bytes).write(to: out)
-                            print("DUMP \(words[1]) \(length) -> \(out.lastPathComponent)")
+                            do {
+                                try Data(bytes).write(to: out)
+                                print("DUMP \(words[1]) \(count) -> \(out.lastPathComponent)")
+                            } catch {
+                                print("DUMP \(words[1]) failed: \(error)")
+                            }
                         case "eject0":
                             X68000_EjectFDD(0)
                         case "eject1":
