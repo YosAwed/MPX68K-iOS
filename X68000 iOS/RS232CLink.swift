@@ -40,6 +40,14 @@ final class RS232CLink {
     private let drainLock = NSLock()
     private var drainScheduled = false
 
+    #if DEBUG && targetEnvironment(simulator)
+    /// -debugLinkDelayMs <ms> [-debugLinkJitterMs <ms>]: hold outgoing bytes this long (plus a
+    /// random part, order kept), so two simulators see a device-to-device Wi-Fi round trip.
+    private let debugDelay = UserDefaults.standard.double(forKey: "debugLinkDelayMs") / 1000
+    private let debugJitter = UserDefaults.standard.double(forKey: "debugLinkJitterMs") / 1000
+    private var debugLastSend = DispatchTime.now()
+    #endif
+
     private init() {}
 
     // MARK: - Control (main queue)
@@ -281,7 +289,18 @@ final class RS232CLink {
             let count = Int(SCC_LinkDrain(&buffer, Int32(buffer.count)))
             guard count > 0 else { return }
             guard let connection else { continue }      // nobody to send to: discard
-            connection.send(content: Data(buffer[0..<count]), completion: .contentProcessed { error in
+            let data = Data(buffer[0..<count])
+            #if DEBUG && targetEnvironment(simulator)
+            if debugDelay > 0 || debugJitter > 0 {
+                let at = max(debugLastSend, .now() + debugDelay + Double.random(in: 0...debugJitter))
+                debugLastSend = at
+                queue.asyncAfter(deadline: at) {
+                    connection.send(content: data, completion: .contentProcessed { _ in })
+                }
+                continue
+            }
+            #endif
+            connection.send(content: data, completion: .contentProcessed { error in
                 if error != nil { connection.cancel() }
             })
         }
