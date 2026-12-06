@@ -1918,6 +1918,7 @@ class GameScene: SKScene {
         let res = vector_float2(Float(w), Float(h))
         crtFilter.frameDidUpdate(with: texture, resolution: res, dt: Float(targetFrameTime))
         syncOverlaysTransformToSprite()
+        updateScreenGeometryUniforms()
         syncChromaticTransforms()
         updatePersistenceOverlay(with: texture)
         updateChromaticOverlayTextures(texture)
@@ -1937,12 +1938,37 @@ class GameScene: SKScene {
         let res = vector_float2(Float(w), Float(h))
         crtFilter.frameDidUpdate(with: texture, resolution: res, dt: Float(targetFrameTime))
         syncOverlaysTransformToSprite()
+        updateScreenGeometryUniforms()
         syncChromaticTransforms()
         updatePersistenceOverlay(with: texture)
         updateChromaticOverlayTextures(texture)
         applySuperimposeUniforms()
         spr.colorBlendFactor = 0.0
         updateNoiseOverlay()
+    }
+
+    /// Feeds the screen shader the number of device pixels one X68000 dot covers on each
+    /// texture axis, so it can draw every dot at the same width (sharp bilinear). Measured
+    /// through the scene -> view conversion, so it follows aspect-fit scaling, device
+    /// rotation, tate rotation and window resizes without special cases.
+    private func updateScreenGeometryUniforms() {
+        guard let view = self.view, w > 0, h > 0 else { return }
+        let o = convertPoint(toView: .zero)
+        let px = convertPoint(toView: CGPoint(x: 1, y: 0))
+        let py = convertPoint(toView: CGPoint(x: 0, y: 1))
+        let viewPerSceneX = hypot(px.x - o.x, px.y - o.y)
+        let viewPerSceneY = hypot(py.x - o.x, py.y - o.y)
+        #if os(iOS)
+        let backing = view.contentScaleFactor
+        #else
+        let backing = view.window?.backingScaleFactor ?? NSScreen.main?.backingScaleFactor ?? 2.0
+        #endif
+        let c = abs(cos(spr.zRotation))
+        let s = abs(sin(spr.zRotation))
+        let scaleX = abs(spr.xScale) * (c * viewPerSceneX + s * viewPerSceneY) * backing
+        let scaleY = abs(spr.yScale) * (s * viewPerSceneX + c * viewPerSceneY) * backing
+        crtFilter.setScreenGeometry(sourceSize: vector_float2(Float(w), Float(h)),
+                                    outputScale: vector_float2(Float(scaleX), Float(scaleY)))
     }
 
     private func applyCIEffectsForCurrentCRT() {
@@ -2007,24 +2033,15 @@ class GameScene: SKScene {
     // MARK: - Overlays (Scanlines / Noise)
     private func rebuildOverlaysIfNeeded(size: CGSize) {
         guard size != .zero else { return }
-        if size == lastOverlaySize, scanlineOverlay != nil, noiseOverlay != nil { return }
+        if size == lastOverlaySize, noiseOverlay != nil { return }
         lastOverlaySize = size
 
         // Remove old
         scanlineOverlay?.removeFromParent(); scanlineOverlay = nil
         noiseOverlay?.removeFromParent(); noiseOverlay = nil
 
-        // Build scanline texture matching emulator drawable size
-        if let tex = makeScanlineTexture(width: Int(size.width), height: Int(size.height), pitch: max(1, Int(currentCRTSettings().scanlinePitch))) {
-            let node = SKSpriteNode(texture: tex, size: size)
-            node.zPosition = 1
-            // Use alpha blend to avoid total blackout at high intensity
-            node.blendMode = .alpha
-            // Slightly stronger than before but still safe
-            node.alpha = CGFloat(min(1.0, currentCRTSettings().scanlineIntensity * 0.8))
-            crtEffectRoot?.addChild(node)
-            scanlineOverlay = node
-        }
+        // Scanlines are drawn by the screen shader (CRTFilterManager) instead of an overlay:
+        // a 1-row texture stretched by a non-integer factor beats against the display pixels.
         // Build noise overlay (small texture, tiled by scaling)
         if let tex = makeNoiseTexture(width: 128, height: 128) {
             let node = SKSpriteNode(texture: tex, size: size)
@@ -2036,41 +2053,6 @@ class GameScene: SKScene {
             noiseOverlay = node
         }
         syncOverlaysTransformToSprite()
-    }
-
-    private func makeScanlineTexture(width: Int, height: Int, pitch: Int) -> SKTexture? {
-        guard width > 0 && height > 0 else { return nil }
-        let bytesPerPixel = 4
-        let count = width * height * bytesPerPixel
-        var data = [UInt8](repeating: 0, count: count)
-        for y in 0..<height {
-            let isDark = ((y / max(1, pitch)) % 2) == 1
-            let alpha: UInt8 = isDark ? 140 : 0  // a bit stronger, works well with alpha blend
-            var idx = y * width * bytesPerPixel
-            for _ in 0..<width {
-                data[idx+0] = 0   // black
-                data[idx+1] = 0
-                data[idx+2] = 0
-                data[idx+3] = alpha
-                idx += 4
-            }
-        }
-        var local = data // create mutable copy for provider lifetime
-        let provider = CGDataProvider(data: NSData(bytes: &local, length: count))!
-        let cgimg = CGImage(
-            width: width,
-            height: height,
-            bitsPerComponent: 8,
-            bitsPerPixel: 32,
-            bytesPerRow: width * bytesPerPixel,
-            space: CGColorSpaceCreateDeviceRGB(),
-            bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.premultipliedLast.rawValue),
-            provider: provider,
-            decode: nil,
-            shouldInterpolate: false,
-            intent: .defaultIntent
-        )
-        return cgimg.map { SKTexture(cgImage: $0) }
     }
 
     private func makeNoiseTexture(width: Int, height: Int) -> SKTexture? {
