@@ -102,7 +102,7 @@ class GameScene: SKScene {
     var joycard: X68JoyCard?
     var screen_w: Float = 1336.0
     var screen_h: Float = 1024.0
-    private var isEmulatorInitialized: Bool = false
+    private(set) var isEmulatorInitialized: Bool = false
     
     // Performance optimization: reuse Data buffer to avoid per-frame allocation
     private var textureData = Data(count: 768 * 512 * 4)
