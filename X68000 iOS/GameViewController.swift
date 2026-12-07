@@ -74,6 +74,7 @@ final class GameViewController: UIViewController {
     private var currentThrottle: UInt8 = 0x80
     private let throttleHUD = ThrottleHUDView()
     private let linkNotice = LinkNoticeView()
+    private var geographSealTimer: Timer?
     private var lastPadBits: UInt8 = 0
 
     // MARK: Layout
@@ -284,8 +285,6 @@ final class GameViewController: UIViewController {
                     let file = words.count > 1 ? input.deletingLastPathComponent().appendingPathComponent(String(words[1])) : input
                     DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in
                         switch words.first {
-                        case "geograph-link":
-                            print("Geograph Seal: " + (self?.prepareGeographLink() ?? "unavailable"))
                         case "cpu":
                             // Where the 68000 is: registers and the code at PC, to stdout.
                             var cpu = X68000MonitorCPUState()
@@ -623,24 +622,19 @@ final class GameViewController: UIViewController {
                                 image: UIImage(systemName: port.mismatch ? "exclamationmark.triangle" : "waveform.path"),
                                 attributes: .disabled) { _ in }
             children.append(UIMenu(options: .displayInline, children: [info]))
-            if gameScene?.isEmulatorInitialized == true, GeographSealLink.loadedVersion() != nil {
-                children.append(UIAction(title: "ジオグラフシール対戦を準備",
-                                         subtitle: "両方のタイトル画面で選んでから VS MODE へ") { [weak self] _ in
-                    guard let self else { return }
-                    self.linkNotice.show(self.prepareGeographLink())
-                })
-            }
         }
         return UIMenu(title: title, image: UIImage(systemName: "cable.connector.horizontal"), children: children)
     }
 
-    private func prepareGeographLink() -> String {
+    /// While the cable is connected, patch Geograph Seal's handshake as soon as the game has loaded it
+    /// (and again whenever it is reloaded), so link play needs no extra step.
+    private func patchGeographSealIfLoaded() {
         guard case .connected(_, let isCaller) = RS232CLink.shared.state,
               gameScene?.isEmulatorInitialized == true,
-              GeographSealLink.prepare(isCaller: isCaller) else {
-            return "ケーブルを接続し、ジオグラフシールのタイトル画面で選んでください"
-        }
-        return "対戦の準備ができました。両方で VS MODE を選んでください"
+              let loaded = GeographSealLink.loadedVersion(),
+              loaded != (isCaller ? .caller : .listener),
+              GeographSealLink.prepare(isCaller: isCaller) else { return }
+        linkNotice.show("RS-232C：ジオグラフシールの通信対戦に合わせました")
     }
 
     private func startRS232CLink() {
@@ -649,6 +643,11 @@ final class GameViewController: UIViewController {
             switch state {
             case .connected(let peer, _):
                 self?.linkNotice.show("RS-232C：\(peer) と接続しました")
+                self?.geographSealTimer?.invalidate()
+                self?.geographSealTimer = Timer.scheduledTimer(withTimeInterval: 0.5, repeats: true) { [weak self] _ in
+                    self?.patchGeographSealIfLoaded()
+                }
+                return
             case .searching:
                 self?.linkNotice.show("RS-232C：接続が切れました。相手を探しています…")
             case .blocked:
@@ -656,6 +655,8 @@ final class GameViewController: UIViewController {
             case .off:
                 break
             }
+            self?.geographSealTimer?.invalidate()
+            self?.geographSealTimer = nil
         }
         guard !link.isEnabled else { return }
         link.start()
