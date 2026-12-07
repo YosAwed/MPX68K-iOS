@@ -35,6 +35,8 @@ final class RS232CLink {
     private var listener: NWListener?
     private var browser: NWBrowser?
     private var candidates: [NWConnection] = []
+    /// Bumped on every state change of a connection, so a grace timer knows its wait is still the same one.
+    private var waitEpisodes: [ObjectIdentifier: Int] = [:]
     private var connection: NWConnection?
 
     private let drainLock = NSLock()
@@ -203,6 +205,7 @@ final class RS232CLink {
         candidates.append(candidate)
         candidate.stateUpdateHandler = { [weak self, weak candidate] state in
             guard let self, let candidate else { return }
+            self.waitEpisodes[ObjectIdentifier(candidate), default: 0] += 1
             switch state {
             case .ready:
                 let greeting = Data((Self.greeting + self.displayName + "\n").utf8)
@@ -211,13 +214,31 @@ final class RS232CLink {
             case .failed, .cancelled:
                 self.dropped(candidate)
             case .waiting:
-                // The advertised peer is not reachable (a stale record, for example).
-                candidate.cancel()
+                // A peer-to-peer path can take seconds to come up, and an
+                // established connection can fall back to waiting while its
+                // path is re-made. Cancelling at once threw away attempts
+                // that were about to succeed, so give the path time first.
+                self.giveUpIfStillWaiting(candidate)
             default:
                 break
             }
         }
         candidate.start(queue: queue)
+    }
+
+    /// Cancels a connection whose path is still missing once the grace period has passed (a stale
+    /// Bonjour record, for example). Every state change starts a new episode, so a timer from an
+    /// earlier wait never cuts a later one short, and one that became ready is left alone.
+    private func giveUpIfStillWaiting(_ candidate: NWConnection) {
+        let id = ObjectIdentifier(candidate)
+        let episode = waitEpisodes[id, default: 0]
+        queue.asyncAfter(deadline: .now() + 10) { [weak self, weak candidate] in
+            guard let self, let candidate, self.waitEpisodes[id] == episode,
+                  case .waiting = candidate.state else { return }
+            guard self.candidates.contains(where: { $0 === candidate })
+                    || self.connection === candidate else { return }
+            candidate.cancel()
+        }
     }
 
     private func readGreeting(from candidate: NWConnection, isCaller: Bool, buffer: Data) {
@@ -276,6 +297,7 @@ final class RS232CLink {
 
     private func dropped(_ gone: NWConnection) {
         candidates.removeAll { $0 === gone }
+        waitEpisodes[ObjectIdentifier(gone)] = nil
         guard connection === gone else {
             // A failed call: look again at who is advertising.
             if running, connection == nil, candidates.isEmpty, let browser {
