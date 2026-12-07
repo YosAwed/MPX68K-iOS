@@ -74,6 +74,7 @@ final class GameViewController: UIViewController {
     private var currentThrottle: UInt8 = 0x80
     private let throttleHUD = ThrottleHUDView()
     private let linkNotice = LinkNoticeView()
+    private var geographSealTimer: Timer?
     private var lastPadBits: UInt8 = 0
 
     // MARK: Layout
@@ -614,7 +615,7 @@ final class GameViewController: UIViewController {
                 }
             }
             children.append(settings)
-        case .connected(let peer):
+        case .connected(let peer, _):
             title = "RS-232C：\(peer) と接続中"
             let port = RS232CLink.portSummary()
             let info = UIAction(title: port.settings, subtitle: port.lines,
@@ -625,12 +626,28 @@ final class GameViewController: UIViewController {
         return UIMenu(title: title, image: UIImage(systemName: "cable.connector.horizontal"), children: children)
     }
 
+    /// While the cable is connected, patch Geograph Seal's handshake as soon as the game has loaded it
+    /// (and again whenever it is reloaded), so link play needs no extra step.
+    private func patchGeographSealIfLoaded() {
+        guard case .connected(_, let isCaller) = RS232CLink.shared.state,
+              gameScene?.isEmulatorInitialized == true,
+              let loaded = GeographSealLink.loadedVersion(),
+              loaded != (isCaller ? .caller : .listener),
+              GeographSealLink.prepare(isCaller: isCaller) else { return }
+        linkNotice.show("RS-232C：ジオグラフシールの通信対戦に合わせました")
+    }
+
     private func startRS232CLink() {
         let link = RS232CLink.shared
         link.onStateChange = { [weak self] state in
             switch state {
-            case .connected(let peer):
+            case .connected(let peer, _):
                 self?.linkNotice.show("RS-232C：\(peer) と接続しました")
+                self?.geographSealTimer?.invalidate()
+                self?.geographSealTimer = Timer.scheduledTimer(withTimeInterval: 0.5, repeats: true) { [weak self] _ in
+                    self?.patchGeographSealIfLoaded()
+                }
+                return
             case .searching:
                 self?.linkNotice.show("RS-232C：接続が切れました。相手を探しています…")
             case .blocked:
@@ -638,6 +655,8 @@ final class GameViewController: UIViewController {
             case .off:
                 break
             }
+            self?.geographSealTimer?.invalidate()
+            self?.geographSealTimer = nil
         }
         guard !link.isEnabled else { return }
         link.start()
