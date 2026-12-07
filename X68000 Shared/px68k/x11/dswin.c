@@ -32,6 +32,17 @@
 //#include    "mercury.h"
 #include    "fmg_wrap.h"
 #include    "dc_block.h"
+#include    <TargetConditionals.h>
+
+// Extra samples generated on an underrun. The ring backlog is output latency, so iOS
+// keeps the slack small; macOS keeps its original margins.
+#if TARGET_OS_IPHONE
+#define REFILL_SLACK_CALLBACK 128
+#define REFILL_SLACK_SEND     128
+#else
+#define REFILL_SLACK_CALLBACK 512
+#define REFILL_SLACK_SEND     256
+#endif
 
 // Use a direct mixing path from the audio callback
 // instead of the legacy DSound ring buffer.
@@ -350,7 +361,7 @@ cb_start:
 
       // needs more data - generate extra to prevent underruns
 	   if (datalen < len) {
-		   int extra_samples = ((len - datalen) / 4) + 512; // Generate extra samples
+		   int extra_samples = ((len - datalen) / 4) + REFILL_SLACK_CALLBACK;
 		   s_dsound_refill_count++;
 		   DSound_Send(extra_samples);
 //		   printf("MORE!");
@@ -397,7 +408,7 @@ cb_start:
 
          int available = (int)(pbwp - pbsp);
          if (available < lenb) {
-            int needed_samples = ((lenb - available) / 4) + 256; // Generate extra samples  
+            int needed_samples = ((lenb - available) / 4) + REFILL_SLACK_SEND;
             s_dsound_refill_count++;
             DSound_Send(needed_samples);
          }
