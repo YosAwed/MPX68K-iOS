@@ -16,7 +16,7 @@ final class RS232CLink {
     enum State: Equatable {
         case off
         case searching
-        case connected(peer: String)
+        case connected(peer: String, isCaller: Bool)
         /// The user has not allowed local network access.
         case blocked
     }
@@ -39,6 +39,39 @@ final class RS232CLink {
 
     private let drainLock = NSLock()
     private var drainScheduled = false
+
+    #if DEBUG && targetEnvironment(simulator)
+    /// -debugLinkDelayMs <ms> [-debugLinkJitterMs <ms>]: hold outgoing bytes this long (plus a
+    /// random part, order kept), so two simulators see a device-to-device Wi-Fi round trip.
+    private let debugDelay = max(0, UserDefaults.standard.double(forKey: "debugLinkDelayMs") / 1000)
+    private let debugJitter = max(0, UserDefaults.standard.double(forKey: "debugLinkJitterMs") / 1000)
+    private var debugSends: [(at: DispatchTime, connection: NWConnection, data: Data)] = []
+
+    // One outstanding timer drains a FIFO. Separate timers with the same deadline
+    // can fire out of order and leave the peer using an obsolete parity setting.
+    private func scheduleDebugSend(_ data: Data, on connection: NWConnection) {
+        let delayed = DispatchTime.now() + debugDelay + Double.random(in: 0...debugJitter)
+        let at = max(debugSends.last?.at ?? delayed, delayed)
+        debugSends.append((at, connection, data))
+        if debugSends.count == 1 {
+            queue.asyncAfter(deadline: at) { self.flushDebugSends() }
+        }
+    }
+
+    private func flushDebugSends() {
+        let now = DispatchTime.now()
+        let ready = debugSends.prefix { $0.at <= now }
+        for item in ready where item.connection === connection {
+            item.connection.send(content: item.data, completion: .contentProcessed { error in
+                if error != nil { item.connection.cancel() }
+            })
+        }
+        debugSends.removeFirst(ready.count)
+        if let next = debugSends.first {
+            queue.asyncAfter(deadline: next.at) { self.flushDebugSends() }
+        }
+    }
+    #endif
 
     private init() {}
 
@@ -103,7 +136,7 @@ final class RS232CLink {
         do {
             let listener = try NWListener(using: parameters())
             listener.service = NWListener.Service(name: "\(id) \(displayName)", type: Self.serviceType)
-            listener.newConnectionHandler = { [weak self] incoming in self?.adopt(incoming) }
+            listener.newConnectionHandler = { [weak self] incoming in self?.adopt(incoming, isCaller: false) }
             listener.stateUpdateHandler = { [weak self] state in
                 if case .failed = state { self?.restartDiscovery() }
             }
@@ -154,7 +187,7 @@ final class RS232CLink {
             let peerID = String(name.prefix(8))
             // Only the smaller ID calls, so a pair never opens two connections.
             guard peerID.count == 8, id < peerID else { continue }
-            adopt(NWConnection(to: result.endpoint, using: parameters()))
+            adopt(NWConnection(to: result.endpoint, using: parameters()), isCaller: true)
             return
         }
     }
@@ -162,7 +195,7 @@ final class RS232CLink {
     // MARK: - Connection (link queue)
 
     /// A connection that still has to exchange greetings. The first one to finish becomes the cable.
-    private func adopt(_ candidate: NWConnection) {
+    private func adopt(_ candidate: NWConnection, isCaller: Bool) {
         guard running, connection == nil else {
             candidate.cancel()
             return
@@ -174,7 +207,7 @@ final class RS232CLink {
             case .ready:
                 let greeting = Data((Self.greeting + self.displayName + "\n").utf8)
                 candidate.send(content: greeting, completion: .contentProcessed { _ in })
-                self.readGreeting(from: candidate, buffer: Data())
+                self.readGreeting(from: candidate, isCaller: isCaller, buffer: Data())
             case .failed, .cancelled:
                 self.dropped(candidate)
             case .waiting:
@@ -187,7 +220,7 @@ final class RS232CLink {
         candidate.start(queue: queue)
     }
 
-    private func readGreeting(from candidate: NWConnection, buffer: Data) {
+    private func readGreeting(from candidate: NWConnection, isCaller: Bool, buffer: Data) {
         candidate.receive(minimumIncompleteLength: 1, maximumLength: 512) { [weak self] data, _, isComplete, error in
             guard let self else { return }
             var buffer = buffer
@@ -200,16 +233,16 @@ final class RS232CLink {
                     return
                 }
                 let rest = buffer[buffer.index(after: newline)...]
-                self.promote(candidate, peer: String(line.dropFirst(Self.greeting.count)), pending: Data(rest))
+                self.promote(candidate, isCaller: isCaller, peer: String(line.dropFirst(Self.greeting.count)), pending: Data(rest))
             } else if isComplete || error != nil || buffer.count > 256 {
                 candidate.cancel()
             } else {
-                self.readGreeting(from: candidate, buffer: buffer)
+                self.readGreeting(from: candidate, isCaller: isCaller, buffer: buffer)
             }
         }
     }
 
-    private func promote(_ candidate: NWConnection, peer: String, pending: Data) {
+    private func promote(_ candidate: NWConnection, isCaller: Bool, peer: String, pending: Data) {
         connection = candidate
         candidates.removeAll { $0 === candidate }
         candidates.forEach { $0.cancel() }
@@ -219,7 +252,7 @@ final class RS232CLink {
         SCC_LinkSetConnected(1)
         feed(pending)
         receive(on: candidate)
-        publish(.connected(peer: peer.isEmpty ? "MPX68K" : peer))
+        publish(.connected(peer: peer.isEmpty ? "MPX68K" : peer, isCaller: isCaller))
     }
 
     private func receive(on connection: NWConnection) {
@@ -281,7 +314,14 @@ final class RS232CLink {
             let count = Int(SCC_LinkDrain(&buffer, Int32(buffer.count)))
             guard count > 0 else { return }
             guard let connection else { continue }      // nobody to send to: discard
-            connection.send(content: Data(buffer[0..<count]), completion: .contentProcessed { error in
+            let data = Data(buffer[0..<count])
+            #if DEBUG && targetEnvironment(simulator)
+            if debugDelay > 0 || debugJitter > 0 {
+                scheduleDebugSend(data, on: connection)
+                continue
+            }
+            #endif
+            connection.send(content: data, completion: .contentProcessed { error in
                 if error != nil { connection.cancel() }
             })
         }

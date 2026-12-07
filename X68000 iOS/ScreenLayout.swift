@@ -91,6 +91,13 @@ final class ScreenViewController: UIViewController {
     override func viewDidLayoutSubviews() {
         super.viewDidLayoutSubviews()
         defer { onLayout?() }
+        // Render at the panel's physical pixel density. If the drawable used `scale` while the
+        // panel's `nativeScale` differs, iOS would resample the finished frame once more and
+        // reintroduce uneven dot widths (moire) after the shader's sharp-bilinear pass.
+        if let native = view.window?.windowScene?.screen.nativeScale, native > 0,
+           skView.contentScaleFactor != native {
+            skView.contentScaleFactor = native
+        }
         bezel.screenFrame = skView.frame
         if isPoweredOn && skView.mask == nil {
             flash.frame = skView.frame

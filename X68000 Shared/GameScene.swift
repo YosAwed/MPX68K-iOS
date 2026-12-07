@@ -59,6 +59,10 @@ class GameScene: SKScene {
     
     // シフトキーの状態を追跡
     private var isShiftKeyPressed = false
+    /// KeyTable index each host key (by macOS keyCode) pressed in the guest
+    /// through handleX68KeyboardInput. A key-up releases exactly the guest key
+    /// its own key-down pressed, in either input mode.
+    private var hostPressedKeys: [UInt16: UInt32] = [:]
     
     fileprivate var label: SKLabelNode?
     fileprivate var labelStatus: SKLabelNode?
@@ -70,7 +74,10 @@ class GameScene: SKScene {
     private var crtVignetteNode: SKEffectNode?
     private var crtCurvatureNode: SKEffectNode?
     private var crtEffectRoot: SKNode?
+    #if os(macOS)
+    // iOS draws scanlines in the screen shader (CRTFilterManager) instead
     private var scanlineOverlay: SKSpriteNode?
+    #endif
     private var noiseOverlay: SKSpriteNode?
     private var noiseUpdateFrameCount = 0
     private let noiseUpdateIntervalFrames = 4
@@ -98,7 +105,7 @@ class GameScene: SKScene {
     var joycard: X68JoyCard?
     var screen_w: Float = 1336.0
     var screen_h: Float = 1024.0
-    private var isEmulatorInitialized: Bool = false
+    private(set) var isEmulatorInitialized: Bool = false
     
     // Performance optimization: reuse Data buffer to avoid per-frame allocation
     private var textureData = Data(count: 768 * 512 * 4)
@@ -707,7 +714,9 @@ class GameScene: SKScene {
         // Ensure overlays/filters reflect preset (including OFF)
         if crtEffectRoot != nil {
             let s = currentCRTSettings()
+            #if os(macOS)
             scanlineOverlay?.alpha = CGFloat(max(0.0, min(1.0, s.scanlineIntensity * 0.8)))
+            #endif
             noiseOverlay?.alpha = CGFloat(max(0.0, min(1.0, s.noiseIntensity * 0.25)))
             rebuildOverlaysIfNeeded(size: spr.size)
             rebuildCornerVignetteIfNeeded(size: spr.size, intensity: s.vignetteIntensity)
@@ -744,7 +753,9 @@ class GameScene: SKScene {
         applyCIEffectsForCurrentCRT()
         // Overlays: scanlines/noise/corner vignette
         if crtEffectRoot != nil {
+            #if os(macOS)
             scanlineOverlay?.alpha = CGFloat(max(0.0, min(1.0, settings.scanlineIntensity * 0.8)))
+            #endif
             noiseOverlay?.alpha = CGFloat(max(0.0, min(1.0, settings.noiseIntensity * 0.25)))
             rebuildOverlaysIfNeeded(size: spr.size)
             rebuildCornerVignetteIfNeeded(size: spr.size, intensity: settings.vignetteIntensity)
@@ -1935,6 +1946,7 @@ class GameScene: SKScene {
         let res = vector_float2(Float(w), Float(h))
         crtFilter.frameDidUpdate(with: texture, resolution: res, dt: Float(targetFrameTime))
         syncOverlaysTransformToSprite()
+        updateScreenGeometryUniforms()
         syncChromaticTransforms()
         updatePersistenceOverlay(with: texture)
         updateChromaticOverlayTextures(texture)
@@ -1954,12 +1966,36 @@ class GameScene: SKScene {
         let res = vector_float2(Float(w), Float(h))
         crtFilter.frameDidUpdate(with: texture, resolution: res, dt: Float(targetFrameTime))
         syncOverlaysTransformToSprite()
+        updateScreenGeometryUniforms()
         syncChromaticTransforms()
         updatePersistenceOverlay(with: texture)
         updateChromaticOverlayTextures(texture)
         applySuperimposeUniforms()
         spr.colorBlendFactor = 0.0
         updateNoiseOverlay()
+    }
+
+    /// Feeds the screen shader the number of device pixels one X68000 dot covers on each
+    /// texture axis, so it can draw every dot at the same width (sharp bilinear). Measured
+    /// through the scene -> view conversion, so it follows aspect-fit scaling, device
+    /// rotation, tate rotation and layout changes without special cases. iOS only: macOS
+    /// keeps plain nearest sampling.
+    private func updateScreenGeometryUniforms() {
+        #if os(iOS)
+        guard let view = self.view, w > 0, h > 0 else { return }
+        let o = convertPoint(toView: .zero)
+        let px = convertPoint(toView: CGPoint(x: 1, y: 0))
+        let py = convertPoint(toView: CGPoint(x: 0, y: 1))
+        let viewPerSceneX = hypot(px.x - o.x, px.y - o.y)
+        let viewPerSceneY = hypot(py.x - o.x, py.y - o.y)
+        let backing = view.contentScaleFactor
+        let c = abs(cos(spr.zRotation))
+        let s = abs(sin(spr.zRotation))
+        let scaleX = abs(spr.xScale) * (c * viewPerSceneX + s * viewPerSceneY) * backing
+        let scaleY = abs(spr.yScale) * (s * viewPerSceneX + c * viewPerSceneY) * backing
+        crtFilter.setScreenGeometry(sourceSize: vector_float2(Float(w), Float(h)),
+                                    outputScale: vector_float2(Float(scaleX), Float(scaleY)))
+        #endif
     }
 
     private func applyCIEffectsForCurrentCRT() {
@@ -2024,13 +2060,20 @@ class GameScene: SKScene {
     // MARK: - Overlays (Scanlines / Noise)
     private func rebuildOverlaysIfNeeded(size: CGSize) {
         guard size != .zero else { return }
+        #if os(macOS)
         if size == lastOverlaySize, scanlineOverlay != nil, noiseOverlay != nil { return }
+        #else
+        if size == lastOverlaySize, noiseOverlay != nil { return }
+        #endif
         lastOverlaySize = size
 
         // Remove old
+        #if os(macOS)
         scanlineOverlay?.removeFromParent(); scanlineOverlay = nil
+        #endif
         noiseOverlay?.removeFromParent(); noiseOverlay = nil
 
+        #if os(macOS)
         // Build scanline texture matching emulator drawable size
         if let tex = makeScanlineTexture(width: Int(size.width), height: Int(size.height), pitch: max(1, Int(currentCRTSettings().scanlinePitch))) {
             let node = SKSpriteNode(texture: tex, size: size)
@@ -2042,6 +2085,10 @@ class GameScene: SKScene {
             crtEffectRoot?.addChild(node)
             scanlineOverlay = node
         }
+        #else
+        // Scanlines are drawn by the screen shader (CRTFilterManager) instead of an overlay:
+        // a 1-row texture stretched by a non-integer factor beats against the display pixels.
+        #endif
         // Build noise overlay (small texture, tiled by scaling)
         if let tex = makeNoiseTexture(width: 128, height: 128) {
             let node = SKSpriteNode(texture: tex, size: size)
@@ -2055,6 +2102,7 @@ class GameScene: SKScene {
         syncOverlaysTransformToSprite()
     }
 
+    #if os(macOS)
     private func makeScanlineTexture(width: Int, height: Int, pitch: Int) -> SKTexture? {
         guard width > 0 && height > 0 else { return nil }
         let bytesPerPixel = 4
@@ -2089,6 +2137,7 @@ class GameScene: SKScene {
         )
         return cgimg.map { SKTexture(cgImage: $0) }
     }
+    #endif
 
     private func makeNoiseTexture(width: Int, height: Int) -> SKTexture? {
         guard width > 0 && height > 0 else { return nil }
@@ -2141,12 +2190,14 @@ class GameScene: SKScene {
 
     private func syncOverlaysTransformToSprite() {
         guard crtEffectRoot != nil else { return }
+        #if os(macOS)
         if let sl = scanlineOverlay {
             sl.position = spr.position
             sl.zRotation = spr.zRotation
             sl.xScale = spr.xScale
             sl.yScale = spr.yScale
         }
+        #endif
         if let nz = noiseOverlay {
             nz.position = spr.position
             nz.zRotation = spr.zRotation
@@ -2320,6 +2371,9 @@ class GameScene: SKScene {
         redFx.addChild(redSprite)
         redFx.zPosition = 3
         redSprite.blendMode = .add
+        #if os(iOS)
+        crtFilter.attachSharpSampling(to: redSprite) // same even dot widths as the screen
+        #endif
         crtEffectRoot?.addChild(redFx)
         chromaRedNode = redFx
         chromaRedSprite = redSprite
@@ -2341,6 +2395,9 @@ class GameScene: SKScene {
         blueFx.addChild(blueSprite)
         blueFx.zPosition = 4
         blueSprite.blendMode = .add
+        #if os(iOS)
+        crtFilter.attachSharpSampling(to: blueSprite)
+        #endif
         crtEffectRoot?.addChild(blueFx)
         chromaBlueNode = blueFx
         chromaBlueSprite = blueSprite
@@ -2443,7 +2500,9 @@ class GameScene: SKScene {
                                  alpha: superManager.settings.alpha)
         // When superimpose is enabled, hide full-screen overlays that would cover holes
         if superManager.settings.enabled {
+            #if os(macOS)
             scanlineOverlay?.alpha = 0.0
+            #endif
             noiseOverlay?.alpha = 0.0
             cornerVignetteOverlay?.alpha = 0.0
             // Disable SKEffectNode filters so alpha from spr is preserved
@@ -2458,7 +2517,9 @@ class GameScene: SKScene {
         } else {
             // Restore overlay alphas from current CRT settings
             let s = currentCRTSettings()
+            #if os(macOS)
             scanlineOverlay?.alpha = CGFloat(min(1.0, s.scanlineIntensity * 0.8))
+            #endif
             noiseOverlay?.alpha = CGFloat(min(1.0, s.noiseIntensity * 0.25))
             // corner vignette texture encodes intensity; leave alpha at 1.0 when present
             cornerVignetteOverlay?.alpha = 1.0
@@ -3141,47 +3202,72 @@ extension GameScene {
             }
         }
         
+        if isKeyDown {
+            if let index = keyTableIndex(for: event) {
+                pressHostKey(event.keyCode, index: index)
+            }
+        } else {
+            releaseHostKey(event.keyCode)
+        }
+    }
+
+    /// The KeyTable index a key-down sends: special keys first, then the
+    /// printable character (so Shift combinations map correctly), then the
+    /// physical key's base character.
+    private func keyTableIndex(for event: NSEvent) -> UInt32? {
         // 最初に特殊キー（文字なし）をチェック
         let x68KeyTableIndex = getMacKeyToX68KeyTableIndex(event.keyCode)
         if x68KeyTableIndex != 0 {
-            // print("🐛 Using special key KeyTable index: \(x68KeyTableIndex) for keyCode: \(event.keyCode)")
-            if isKeyDown {
-                X68000_Key_Down(x68KeyTableIndex)
-            } else {
-                X68000_Key_Up(x68KeyTableIndex)
-            }
-            return
+            return x68KeyTableIndex
         }
-
         // Use character-based processing to handle shift key combinations correctly
         if let characters = event.characters,
            let char = characters.first,
            let ascii = char.asciiValue,
            ascii >= 32 && ascii <= 126 { // printable ASCII range
-            // print("🟢 Using character mapping: '\(char)' ASCII: \(ascii) for keyCode: \(event.keyCode)")
-            if isKeyDown {
-                X68000_Key_Down(UInt32(ascii))
-            } else {
-                X68000_Key_Up(UInt32(ascii))
-            }
-            return
+            return UInt32(ascii)
         }
-
         // フォールバック: 物理キーベースのマッピング（修飾キーに依存しない基本文字）
         if let baseChar = getBaseCharacterForKeyCode(event.keyCode),
            let ascii = baseChar.asciiValue {
-            // print("🐛 Using physical key mapping: '\(baseChar)' ASCII: \(ascii) for keyCode: \(event.keyCode)")
-            if isKeyDown {
-                X68000_Key_Down(UInt32(ascii))
-            } else {
-                X68000_Key_Up(UInt32(ascii))
-            }
-            return
+            return UInt32(ascii)
         }
-        
-        // print("🐛 Unmapped macOS keyCode: \(event.keyCode)")
+        return nil
+    }
+
+    private func pressHostKey(_ keyCode: UInt16, index: UInt32) {
+        if let previous = hostPressedKeys[keyCode], previous != index {
+            // The same physical key now resolves to another guest key (for
+            // example Shift changed during auto-repeat): release the old one.
+            releaseHostKey(keyCode)
+        }
+        hostPressedKeys[keyCode] = index
+        X68000_Key_Down(index)
+    }
+
+    /// Releases the guest key this host key pressed, unless another held host
+    /// key still holds the same guest key. A host key that pressed nothing
+    /// (for example one used only by the joycard) releases nothing: this
+    /// core's Keyboard_KeyUp sends a break code whether or not the key is
+    /// down, so an unrecorded release must not reach it.
+    private func releaseHostKey(_ keyCode: UInt16) {
+        guard let index = hostPressedKeys.removeValue(forKey: keyCode) else { return }
+        if !hostPressedKeys.values.contains(index) {
+            X68000_Key_Up(index)
+        }
     }
     
+    override func flagsChanged(with event: NSEvent) {
+        // SHIFT release has no keyUp event of its own, and in joycard mode
+        // most keys are not forwarded to handleX68KeyboardInput, so its SHIFT
+        // cleanup may never run: release guest SHIFT here when the physical
+        // Shift goes up.
+        if !event.modifierFlags.contains(.shift) && isShiftKeyPressed {
+            X68000_Key_Up(0x1e1)
+            isShiftKeyPressed = false
+        }
+    }
+
     override func keyUp(with event: NSEvent) {
         // Skip Tab key for mode toggle - DISABLED
         // if event.keyCode == 48 { // Tab key
@@ -3196,7 +3282,16 @@ extension GameScene {
             if let characters = event.characters, !characters.isEmpty {
                 joycard?.handleCharacterInput(String(characters.first!), false)
             }
-            if shouldForwardToX68KeyboardInJoycardMode(event) {
+            // Also forward the release of any key that keyboard mode pressed
+            // in the guest (special keys, letters, digits, symbols): if the
+            // mode was switched before it was released, it would otherwise
+            // stay held in the guest. handleX68KeyboardInput releases exactly
+            // the guest key that this host key's own key-down pressed. A key
+            // used only by the joycard pressed nothing and is not forwarded,
+            // so it sends no break code and cannot clear a guest key another
+            // host key still holds.
+            if shouldForwardToX68KeyboardInJoycardMode(event)
+                || hostPressedKeys[event.keyCode] != nil {
                 handleX68KeyboardInput(event, isKeyDown: false)
             }
         case .keyboard:
@@ -3205,27 +3300,16 @@ extension GameScene {
         }
     }
 
+    // In joycard mode only the control keys needed to get through menus
+    // and prompts reach the X68000 keyboard; everything else (Space, letters
+    // such as Z/X/B/WASD/J/K) drives the joycard and must not also type.
     private func shouldForwardToX68KeyboardInJoycardMode(_ event: NSEvent) -> Bool {
         switch event.keyCode {
-        case 36, 49, 51, 48, 53: // Return, Space, Backspace, Tab, Esc
+        case 36, 51, 48, 53: // Return, Backspace, Tab, Esc
             return true
         default:
-            break
-        }
-
-        guard let characters = event.characters, !characters.isEmpty else {
             return false
         }
-
-        if characters == "\r" || characters == "\n" || characters == "\t" ||
-            characters == "\u{08}" || characters == "\u{1b}" {
-            return true
-        }
-
-        guard let scalar = characters.unicodeScalars.first else {
-            return false
-        }
-        return scalar.value >= 0x20 && scalar.value <= 0x7e
     }
     
     // 特殊キー（文字以外）用のマッピング
@@ -3245,16 +3329,16 @@ extension GameScene {
         case 123: return 0x114 // Left (keyboard.c:138)
         
         // ファンクションキー（KeyTable拡張領域）
-        case 122: return 0x163 // F1
-        case 120: return 0x164 // F2
-        case 99: return 0x165  // F3
-        case 118: return 0x166 // F4
-        case 96: return 0x167  // F5
-        case 97: return 0x168  // F6
-        case 98: return 0x169  // F7
-        case 100: return 0x16a // F8
-        case 101: return 0x16b // F9
-        case 109: return 0x16c // F10
+        case 122: return 0x1be // F1
+        case 120: return 0x1bf // F2
+        case 99: return 0x1c0  // F3
+        case 118: return 0x1c1 // F4
+        case 96: return 0x1c2  // F5
+        case 97: return 0x1c3  // F6
+        case 98: return 0x1c4  // F7
+        case 100: return 0x1c5 // F8
+        case 101: return 0x1c6 // F9
+        case 109: return 0x1c7 // F10
                 
         default:
             return 0 // マッピングなし（文字キーは上位で処理）
