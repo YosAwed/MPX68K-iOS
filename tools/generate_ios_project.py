@@ -43,6 +43,7 @@ IOS_SOURCES = [
     f"{IOS_DIR}/SoundMonitorView.swift",
     f"{IOS_DIR}/DiskLibraryViewController.swift",
     f"{IOS_DIR}/RS232CLink.swift",
+    f"{IOS_DIR}/GeographSealLink.swift",
 ]
 IOS_RESOURCES = [
     f"{IOS_DIR}/Assets.xcassets",
