@@ -14,6 +14,11 @@ final class AppDelegate: UIResponder, UIApplicationDelegate {
 
     func application(_ application: UIApplication, didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]?) -> Bool {
         configureAudioSession()
+        // The toggle is changed in the Settings app, so look at it again on every return.
+        NotificationCenter.default.addObserver(forName: UIApplication.didBecomeActiveNotification,
+                                               object: nil, queue: .main) { [weak self] _ in
+            self?.configureAudioSession()
+        }
         return true
     }
 
@@ -33,13 +38,18 @@ final class AppDelegate: UIResponder, UIApplicationDelegate {
     private static let audioSessionQueue = DispatchQueue(label: "MPX68K.audioSession", qos: .userInitiated)
 
     private func configureAudioSession() {
+        let background = GameScene.backgroundContinuationEnabled
         Self.audioSessionQueue.async {
             let session = AVAudioSession.sharedInstance()
             do {
-                // .playback + UIBackgroundModes/audio: バックグラウンドでも
-                // エミュレーションと音声を継続する（.ambient では不可）。
-                // 他のアプリの音とは従来どおり混在させる。
-                try session.setCategory(.playback, mode: .default, options: [.mixWithOthers])
+                // 「バックグラウンドでも再生を継続」がオンの時だけ .playback にする
+                // （UIBackgroundModes/audio と組み合わせてバックグラウンドで鳴らせるが、消音モードでも鳴る）。
+                // オフの時は .ambient のままにして、消音モードで音を止める。
+                // どちらも他のアプリの音とは混在させる。
+                let category: AVAudioSession.Category = background ? .playback : .ambient
+                if session.category != category {
+                    try session.setCategory(category, mode: .default, options: [.mixWithOthers])
+                }
                 // ハードウェア側のバッファを小さくして音声遅延を抑える
                 try session.setPreferredIOBufferDuration(0.005)
                 try session.setActive(true)
