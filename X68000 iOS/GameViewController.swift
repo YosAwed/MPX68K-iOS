@@ -74,6 +74,7 @@ final class GameViewController: UIViewController {
     private var currentThrottle: UInt8 = 0x80
     private let throttleHUD = ThrottleHUDView()
     private let linkNotice = LinkNoticeView()
+    private var geographSealTimer: Timer?
     private var lastPadBits: UInt8 = 0
 
     // MARK: Layout
@@ -255,7 +256,8 @@ final class GameViewController: UIViewController {
     /// With either option, Documents/MPX68K/debug-input.txt is read and deleted whenever it appears, so a
     /// script can drive the X68000 (touches sent to the simulator are unreliable). One command per line,
     /// half a second apart, numbers in hex: "joy <bits> [ms]" (joystick 1, held 0.2 s or the given time), "scan <X68000 scancode>"
-    /// (key, held 0.15 s), "fdd0 <file>" / "fdd1 <file>" (put a floppy in that drive), "eject0" / "eject1", "cpu" (print the registers and the code at PC), "wait" (nothing).
+    /// (key, held 0.15 s), "fdd0 <file>" / "fdd1 <file>" (put a floppy in that drive), "eject0" / "eject1", "cpu" (print the registers and the code at PC), "dump <address> <length>"
+    /// (guest memory to dump-<address>.bin), "wait" (nothing).
     ///   -debugRS232CLink YES                        plug in the RS-232C cross cable and log the port to stdout
     private func runDebugLaunchOptions() {
         guard !debugLaunchOptionsDone else { return }
@@ -294,6 +296,24 @@ final class GameViewController: UIViewController {
                                   "d=" + d.map { String(format: "%08X", $0) }.joined(separator: ","),
                                   "a=" + a.map { String(format: "%08X", $0) }.joined(separator: ","),
                                   "code=" + code.joined(separator: " "))
+                        case "dump":
+                            // "dump <address> <length>" (hex, up to the 16 MB address space): guest memory to dump-<address>.bin.
+                            guard words.count > 2, let count = UInt32(words[2], radix: 16), count <= 0x100_0000 else {
+                                print("DUMP usage: dump <address> <length>")
+                                break
+                            }
+                            let bytes = (0..<count).map { offset -> UInt8 in
+                                let address = value &+ offset
+                                let word = X68000_Monitor_ReadW(address & ~1)
+                                return UInt8(truncatingIfNeeded: address & 1 == 0 ? word >> 8 : word)
+                            }
+                            let out = input.deletingLastPathComponent().appendingPathComponent("dump-\(words[1]).bin")
+                            do {
+                                try Data(bytes).write(to: out)
+                                print("DUMP \(words[1]) \(count) -> \(out.lastPathComponent)")
+                            } catch {
+                                print("DUMP \(words[1]) failed: \(error)")
+                            }
                         case "eject0":
                             X68000_EjectFDD(0)
                         case "eject1":
@@ -595,7 +615,7 @@ final class GameViewController: UIViewController {
                 }
             }
             children.append(settings)
-        case .connected(let peer):
+        case .connected(let peer, _):
             title = "RS-232C：\(peer) と接続中"
             let port = RS232CLink.portSummary()
             let info = UIAction(title: port.settings, subtitle: port.lines,
@@ -606,12 +626,28 @@ final class GameViewController: UIViewController {
         return UIMenu(title: title, image: UIImage(systemName: "cable.connector.horizontal"), children: children)
     }
 
+    /// While the cable is connected, patch Geograph Seal's handshake as soon as the game has loaded it
+    /// (and again whenever it is reloaded), so link play needs no extra step.
+    private func patchGeographSealIfLoaded() {
+        guard case .connected(_, let isCaller) = RS232CLink.shared.state,
+              gameScene?.isEmulatorInitialized == true,
+              let loaded = GeographSealLink.loadedVersion(),
+              loaded != (isCaller ? .caller : .listener),
+              GeographSealLink.prepare(isCaller: isCaller) else { return }
+        linkNotice.show("RS-232C：ジオグラフシールの通信対戦に合わせました")
+    }
+
     private func startRS232CLink() {
         let link = RS232CLink.shared
         link.onStateChange = { [weak self] state in
             switch state {
-            case .connected(let peer):
+            case .connected(let peer, _):
                 self?.linkNotice.show("RS-232C：\(peer) と接続しました")
+                self?.geographSealTimer?.invalidate()
+                self?.geographSealTimer = Timer.scheduledTimer(withTimeInterval: 0.5, repeats: true) { [weak self] _ in
+                    self?.patchGeographSealIfLoaded()
+                }
+                return
             case .searching:
                 self?.linkNotice.show("RS-232C：接続が切れました。相手を探しています…")
             case .blocked:
@@ -619,6 +655,8 @@ final class GameViewController: UIViewController {
             case .off:
                 break
             }
+            self?.geographSealTimer?.invalidate()
+            self?.geographSealTimer = nil
         }
         guard !link.isEnabled else { return }
         link.start()
@@ -865,6 +903,8 @@ final class GameViewController: UIViewController {
         diskButton.layer.cornerRadius = 22
         diskButton.accessibilityLabel = "ディスク"
         diskButton.showsMenuAsPrimaryAction = true
+        // Keep drive 0 above drive 1 even when the menu opens upward (button low on screen).
+        diskButton.preferredMenuElementOrder = .fixed
         // Rebuilt each time it opens so the drive contents are current.
         diskButton.menu = UIMenu(children: [
             UIDeferredMenuElement.uncached { [weak self] completion in
@@ -1300,7 +1340,13 @@ final class GameViewController: UIViewController {
     private func presentDiskPicker() {
         presentDocumentPicker(contentTypes: Self.diskContentTypes, allowsMultipleSelection: false) { [weak self] urls in
             guard let self, let url = urls?.first else { return }
-            self.load(self.importIntoDocuments(url))
+            // Mount like the disk menu does. load(_:) goes through FileSystem's security-scoped
+            // loader, which gives up on a file already inside our own Documents folder.
+            let imported = self.importIntoDocuments(url)
+            let ext = imported.pathExtension.lowercased()
+            let kind: DiskLibraryViewController.Kind =
+                DiskLibraryViewController.Kind.hardDisk.extensions.contains(ext) ? .hardDisk : .floppy
+            self.mount(imported, kind: kind, drive: 0)
         }
     }
 
@@ -1412,10 +1458,17 @@ final class GameViewController: UIViewController {
     // MARK: - Scene lifecycle
 
     func sceneWillResignActive() {
+        // Re-enable the idle timer so the device can sleep normally
+        // whenever this app is not the active foreground app.
+        UIApplication.shared.isIdleTimerDisabled = false
         gameScene?.applicationWillResignActive()
     }
 
     func sceneDidBecomeActive() {
+        // Keep the screen awake while the emulator is in use: the system
+        // auto-lock must not blank the display mid-game. (The power button
+        // still sleeps the device; this only disables the idle timer.)
+        UIApplication.shared.isIdleTimerDisabled = true
         gameScene?.applicationDidBecomeActive()
     }
 
