@@ -186,13 +186,28 @@ final class RS232CLink {
             case .failed, .cancelled:
                 self.dropped(candidate)
             case .waiting:
-                // The advertised peer is not reachable (a stale record, for example).
-                candidate.cancel()
+                // A peer-to-peer path can take seconds to come up, and an
+                // established connection can fall back to waiting while its
+                // path is re-made. Cancelling at once threw away attempts
+                // that were about to succeed, so give the path time first.
+                self.giveUpIfStillWaiting(candidate)
             default:
                 break
             }
         }
         candidate.start(queue: queue)
+    }
+
+    /// Cancels a connection that is still waiting for a path once the grace
+    /// period has passed (a stale Bonjour record, for example). One that
+    /// became ready meanwhile is left alone.
+    private func giveUpIfStillWaiting(_ candidate: NWConnection) {
+        queue.asyncAfter(deadline: .now() + 10) { [weak self, weak candidate] in
+            guard let self, let candidate, candidate.state == .waiting else { return }
+            guard self.candidates.contains(where: { $0 === candidate })
+                    || self.connection === candidate else { return }
+            candidate.cancel()
+        }
     }
 
     private func readGreeting(from candidate: NWConnection, buffer: Data) {
