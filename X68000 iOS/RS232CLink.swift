@@ -130,6 +130,7 @@ final class RS232CLink {
         tcp.keepaliveCount = 3
         let parameters = NWParameters(tls: nil, tcp: tcp)
         parameters.includePeerToPeer = true
+        parameters.serviceClass = .interactiveVoice    // WMM AC_VO low-latency priority on Wi-Fi/AWDL
         return parameters
     }
 
