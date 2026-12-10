@@ -1332,6 +1332,12 @@ class GameScene: SKScene {
     static var backgroundContinuationEnabled: Bool {
         UserDefaults.standard.object(forKey: "background_continuation") as? Bool ?? false
     }
+
+    /// Settings toggle: keep the sound on with the silent switch set. Off by
+    /// default, so the silent switch mutes the emulator like other games.
+    static var playsInSilentMode: Bool {
+        UserDefaults.standard.object(forKey: "play_in_silent_mode") as? Bool ?? false
+    }
     #endif
 
     func applicationWillResignActive() {
