@@ -465,7 +465,8 @@ void audio_callback(void *buffer, int len)
    }
 
    if (datalen < (long)len) {
-      int extra_samples = (((int)len - (int)datalen) / 4) + REFILL_SLACK_CALLBACK;
+      int slack = ((long)(pbep - rp) < (long)len) ? REFILL_SLACK_SEND : REFILL_SLACK_CALLBACK;
+      int extra_samples = (((int)len - (int)datalen) / 4) + slack;
       if (DSound_TrySend(extra_samples)) {
          s_dsound_refill_count++;
          wp = __atomic_load_n(&pbwp, __ATOMIC_ACQUIRE);

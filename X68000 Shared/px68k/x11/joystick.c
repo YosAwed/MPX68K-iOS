@@ -5,6 +5,11 @@
 #include "joystick.h"
 //#include "winui.h"
 #include "keyboard.h"
+#ifdef __APPLE__
+#include <TargetConditionals.h>
+#else
+#define TARGET_OS_IPHONE 0
+#endif
 
 
 BYTE joy[2];
@@ -73,6 +78,16 @@ static uint64_t Joystick_Now(void)
 
 static BYTE s_JoyData[2] = { 0xff, 0xff };
 static BYTE s_JoyPendingPress[2] = { 0x00, 0x00 };
+static int s_JoyLatchShortPress = TARGET_OS_IPHONE;
+
+void Joystick_SetLatchShortPress(int enabled)
+{
+	s_JoyLatchShortPress = enabled ? 1 : 0;
+	if (!s_JoyLatchShortPress) {
+		s_JoyPendingPress[0] = 0;
+		s_JoyPendingPress[1] = 0;
+	}
+}
 
 void X68000_Joystick_SetCyberStick(BYTE num, int enabled)
 {
@@ -172,6 +187,7 @@ void Joystick_Init(void)
 	s_JoyData[1] = 0xff;
 	s_JoyPendingPress[0] = 0;
 	s_JoyPendingPress[1] = 0;
+	s_JoyLatchShortPress = TARGET_OS_IPHONE;
 
 
 }
@@ -222,7 +238,7 @@ void X68000_Joystick_Set(BYTE num, BYTE data)
 		// s_JoyData, so already-held directions/buttons are never re-latched.
 		BYTE newlyPressed = (BYTE)(data & s_JoyData[num]);
 		s_JoyData[num] = (BYTE)~data;   // Neg. Logic
-		if (cyber[num].enabled) {
+		if (cyber[num].enabled || !s_JoyLatchShortPress) {
 			s_JoyPendingPress[num] = 0;
 		} else {
 			// Latch only newly pressed bits until the next frame so sub-frame taps
