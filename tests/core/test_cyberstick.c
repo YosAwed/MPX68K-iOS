@@ -139,8 +139,8 @@ int main(void)
 	Joystick_Update();
 	assert(Joystick_Read(0) == (BYTE)~JOY_UP);
 
-	/* Sub-frame tap: pressing and releasing between two Joystick_Update() calls
-	 * is latched for one frame so short taps are not dropped, then released. */
+	/* Sub-frame tap latch (enabled on iOS by default; tested explicitly here). */
+	Joystick_SetLatchShortPress(1);
 	X68000_Joystick_Set(0, 0);
 	Joystick_Update();
 	assert(Joystick_Read(0) == 0xff);
@@ -196,6 +196,15 @@ int main(void)
 	X68000_Joystick_Set(0, JOY_TRG1);
 	Joystick_Update();
 	assert(Joystick_Read(0) == (BYTE)~JOY_TRG1);
+
+	/* With latch disabled (macOS behavior), sub-frame press+release stays level-only. */
+	Joystick_SetLatchShortPress(0);
+	X68000_Joystick_Set(0, 0);
+	Joystick_Update();
+	X68000_Joystick_Set(0, JOY_DOWN);
+	X68000_Joystick_Set(0, 0);
+	Joystick_Update();
+	assert(Joystick_Read(0) == 0xff);
 
 	printf("PASS: CYBER STICK reports (Sharp driver reads at 10 / 24 MHz, slow polling, restart), idle lines, digital fallback (%ld port reads)\n", reads);
 	return 0;
