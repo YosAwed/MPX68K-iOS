@@ -1,8 +1,10 @@
 /* Host-side unit tests for dswin.c's ring-buffer backlog cap and crossfade. */
 #include <assert.h>
+#include <pthread.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
 
 #include "common.h"
 #include "prop.h"
@@ -28,6 +30,13 @@ static short g_opm_level = 0;
 static int g_opm_phase = 0;
 static int g_adpcm_no_dma_calls = 0;
 
+/* Optional pause hook inside OPM_Update to test lock contention deterministically. */
+static pthread_mutex_t g_hook_mu = PTHREAD_MUTEX_INITIALIZER;
+static pthread_cond_t  g_hook_cv = PTHREAD_COND_INITIALIZER;
+static int g_hook_arm = 0;
+static int g_hook_entered = 0;
+static int g_hook_release = 0;
+
 void FASTCALL ADPCM_Update(signed short *buffer, DWORD length, int rate, BYTE *pbsp, BYTE *pbep)
 {
     (void)buffer; (void)length; (void)rate; (void)pbsp; (void)pbep;
@@ -39,6 +48,16 @@ void ADPCM_SetNoDmaPull(int enable) { if (enable) g_adpcm_no_dma_calls++; }
 void OPM_Update(short *buffer, int length, int rate, BYTE *pbsp, BYTE *pbep)
 {
     (void)rate; (void)pbsp; (void)pbep;
+    pthread_mutex_lock(&g_hook_mu);
+    if (g_hook_arm) {
+        g_hook_arm = 0;
+        g_hook_entered = 1;
+        pthread_cond_broadcast(&g_hook_cv);
+        while (!g_hook_release) {
+            pthread_cond_wait(&g_hook_cv, &g_hook_mu);
+        }
+    }
+    pthread_mutex_unlock(&g_hook_mu);
     for (int i = 0; i < length; i++) {
         /* Alternating +/- polarity across calls avoids DC-blocker attenuation. */
         short s = (g_opm_phase++ & 1) ? g_opm_level : (short)-g_opm_level;
@@ -165,6 +184,80 @@ static void test_underrun_refill(void)
     CHECK(X68000_GetAudioBacklogFrames() > 0, "underrun: refill leaves positive slack");
 }
 
+static void *producer_thread(void *arg)
+{
+    (void)arg;
+    /* Produces ~20 frames while holding s_sound_send_lock; OPM_Update blocks
+     * until the main thread signals release. */
+    DSound_Send0(10000);
+    return NULL;
+}
+
+static void test_underrun_does_not_block_when_lock_held(void)
+{
+    short out[110 * 2];
+    pthread_t th;
+
+    DSound_Init(22050, 50);
+    DSound_SetMaxBacklogFrames(793, 330);
+    g_opm_level = 8000;
+
+    /* Publish 40 frames first so the ring has partial data (< 110 requested). */
+    push_frames(40, 22050);
+    long published = X68000_GetAudioBacklogFrames();
+    assert(published >= 40 && published < 110);
+
+    pthread_mutex_lock(&g_hook_mu);
+    g_hook_arm = 1;
+    g_hook_entered = 0;
+    g_hook_release = 0;
+    pthread_mutex_unlock(&g_hook_mu);
+
+    assert(pthread_create(&th, NULL, producer_thread, NULL) == 0);
+
+    /* Wait until the producer is inside OPM_Update (holding s_sound_send_lock). */
+    pthread_mutex_lock(&g_hook_mu);
+    while (!g_hook_entered) {
+        pthread_cond_wait(&g_hook_cv, &g_hook_mu);
+    }
+    pthread_mutex_unlock(&g_hook_mu);
+
+    /* Fill output with a sentinel so we verify zero-padding of the missing tail. */
+    memset(out, 0x55, sizeof(out));
+    struct timespec t0, t1;
+    clock_gettime(CLOCK_MONOTONIC, &t0);
+    X68000_AudioCallBack(out, 110);
+    clock_gettime(CLOCK_MONOTONIC, &t1);
+    double elapsed_ms = (t1.tv_sec - t0.tv_sec) * 1000.0 + (t1.tv_nsec - t0.tv_nsec) / 1e6;
+
+    /* Release the producer thread only AFTER the callback has already returned!
+     * If audio_callback had called pthread_mutex_lock, this would deadlock. */
+    long backlog_after_cb = X68000_GetAudioBacklogFrames();
+
+    pthread_mutex_lock(&g_hook_mu);
+    g_hook_release = 1;
+    pthread_cond_broadcast(&g_hook_cv);
+    pthread_mutex_unlock(&g_hook_mu);
+    pthread_join(th, NULL);
+
+    int head_nonzero = 0;
+    for (long i = 0; i < published; i++) {
+        if (out[i * 2] != 0 || out[i * 2 + 1] != 0) head_nonzero = 1;
+    }
+    int tail_silent = 1;
+    for (long i = published; i < 110; i++) {
+        if (out[i * 2] != 0 || out[i * 2 + 1] != 0) tail_silent = 0;
+    }
+
+    CHECK(elapsed_ms < 20.0, "contention: audio_callback returns immediately without blocking on lock");
+    CHECK(head_nonzero && tail_silent,
+          "contention: copies published frames and zero-fills the missing tail");
+    CHECK(backlog_after_cb == 0,
+          "contention: read pointer advances only by published frames (no overrun past pbwp)");
+    CHECK(X68000_GetAudioBacklogFrames() > 0,
+          "contention: subsequent producer frames appear cleanly once lock releases");
+}
+
 int main(void)
 {
     test_normal_no_trim();
@@ -172,6 +265,7 @@ int main(void)
     test_wraparound_trim();
     test_disabled_cap_preserves_backlog();
     test_underrun_refill();
+    test_underrun_does_not_block_when_lock_held();
 
     if (failures) {
         printf("%d test(s) failed\n", failures);

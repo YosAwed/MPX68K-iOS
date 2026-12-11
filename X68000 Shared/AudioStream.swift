@@ -207,8 +207,10 @@ class AudioStream {
             &enableOutput,
             UInt32(MemoryLayout<UInt32>.size)
         )
-        if status != noErr {
+        guard status == noErr else {
             errorLog("Failed to enable RemoteIO output: \(status)", category: .audio)
+            AudioComponentInstanceDispose(unit)
+            return
         }
 
         // Set PCM input format on output bus 0; RemoteIO converts to hardware rate/format.
@@ -221,8 +223,10 @@ class AudioStream {
             &streamFormat,
             UInt32(MemoryLayout<AudioStreamBasicDescription>.size)
         )
-        if status != noErr {
+        guard status == noErr else {
             errorLog("Failed to set RemoteIO stream format: \(status)", category: .audio)
+            AudioComponentInstanceDispose(unit)
+            return
         }
 
         // Allow up to 4096 frames per slice so background playback survives screen lock.
@@ -251,8 +255,10 @@ class AudioStream {
             &callbackStruct,
             UInt32(MemoryLayout<AURenderCallbackStruct>.size)
         )
-        if status != noErr {
+        guard status == noErr else {
             errorLog("Failed to set RemoteIO render callback: \(status)", category: .audio)
+            AudioComponentInstanceDispose(unit)
+            return
         }
 
         status = AudioUnitInitialize(unit)

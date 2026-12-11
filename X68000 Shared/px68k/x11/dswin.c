@@ -324,11 +324,18 @@ void FASTCALL DSound_Send0(long clock)
 // Underrun refill from the audio output callback, i.e. off the emulation
 // thread. ADPCM must not start DMA from here: DMA reads guest memory and
 // I/O while the emulation thread is running the same devices.
-static void FASTCALL DSound_Send(int length)
+// Uses trylock so a real-time audio callback (RemoteIO) never blocks on the
+// emulation thread; returns 1 if refilled, 0 if the lock was held.
+static int FASTCALL DSound_TrySend(int length)
 {
+    if (pthread_mutex_trylock(&s_sound_send_lock) != 0) {
+        return 0;
+    }
     ADPCM_SetNoDmaPull(1);
-    sound_send(length);
+    sound_send_locked(length);
     ADPCM_SetNoDmaPull(0);
+    pthread_mutex_unlock(&s_sound_send_lock);
+    return 1;
 }
 
 void X68000_AudioCallBack(void* buffer, const unsigned int sample)
@@ -459,12 +466,21 @@ void audio_callback(void *buffer, int len)
 
    if (datalen < (long)len) {
       int extra_samples = (((int)len - (int)datalen) / 4) + REFILL_SLACK_CALLBACK;
-      s_dsound_refill_count++;
-      DSound_Send(extra_samples);
+      if (DSound_TrySend(extra_samples)) {
+         s_dsound_refill_count++;
+         wp = __atomic_load_n(&pbwp, __ATOMIC_ACQUIRE);
+         datalen = (rp <= wp) ? (long)(wp - rp) : (long)((pbep - rp) + (wp - pbsp));
+      }
    }
 
    readOffset = (long)(rp - pbsp);
-   copy_from_ring((BYTE *)buffer, readOffset, (long)len, ringBytes);
-   BYTE *nextRp = pbsp + ((readOffset + len) % ringBytes);
-   __atomic_store_n(&pbrp, nextRp, __ATOMIC_RELEASE);
+   long copyBytes = (datalen < (long)len) ? (datalen & ~3L) : (long)len;
+   if (copyBytes > 0) {
+      copy_from_ring((BYTE *)buffer, readOffset, copyBytes, ringBytes);
+      BYTE *nextRp = pbsp + ((readOffset + copyBytes) % ringBytes);
+      __atomic_store_n(&pbrp, nextRp, __ATOMIC_RELEASE);
+   }
+   if (copyBytes < (long)len) {
+      memset((BYTE *)buffer + copyBytes, 0, (size_t)((long)len - copyBytes));
+   }
 }
