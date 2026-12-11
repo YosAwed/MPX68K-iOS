@@ -5,3 +5,4 @@ test_scrbuf
 *.dSYM/
 _test_image.d88
 test_sprite_decode
+test_dswin_backlog

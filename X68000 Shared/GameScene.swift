@@ -1353,6 +1353,10 @@ class GameScene: SKScene {
     }
     
     func applicationDidBecomeActive() {
+        // Reset pacing accumulators so returning from pause/background does not
+        // run a catch-up burst that inflates audio ring-buffer latency.
+        lastUpdateTime = 0.0
+        fixedStepAccumulator = 0.0
         midiController.setInternalSynthPaused(false)
         // Resume audio when app becomes active
         audioStream?.play()
@@ -1383,12 +1387,35 @@ class GameScene: SKScene {
     
     var virtualPad: SKNode = SKNode()
     
+    #if os(iOS)
+    /// Uses the display's native refresh rate (up to 120 Hz on ProMotion) unless
+    /// the user chose an explicit FPS in Settings. Emulation itself stays paced
+    /// at the X68000's CRTC field rate (~55.45 Hz), so higher display cadence
+    /// cuts touch-to-frame wait time and frame-pacing jitter without speeding up
+    /// the guest.
+    func updatePreferredFrameRateIfNeeded() {
+        guard let view else { return }
+        if let fps = userDefaults.object(forKey: "fps") as? String,
+           let fpsValue = Int(fps), fpsValue > 0 {
+            view.preferredFramesPerSecond = fpsValue
+            return
+        }
+        let screenMax = view.window?.windowScene?.screen.maximumFramesPerSecond
+            ?? UIScreen.main.maximumFramesPerSecond
+        view.preferredFramesPerSecond = min(120, max(60, screenMax))
+    }
+    #endif
+
     override func didMove(to view: SKView) {
         debugLog("didMove", category: .ui)
         
         // Fix layer ordering: Enable zPosition-based rendering for consistent drawing order
         view.ignoresSiblingOrder = true
+        #if os(iOS)
+        updatePreferredFrameRateIfNeeded()
+        #else
         view.preferredFramesPerSecond = 60  // Fixed frame rate for emulator pacing
+        #endif
         
         self.setUpScene()
         loadMIDIOutputDelay()

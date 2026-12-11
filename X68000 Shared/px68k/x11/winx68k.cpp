@@ -875,6 +875,11 @@ void WinX68k_Exec(const long clockMHz, const long vsync)
 
     SysPort_SetClockMHz(clockMHz);
     Joystick_SetCPUClockMHz(clockMHz);
+#ifdef TARGET_IOS
+    // Latch fresh joystick input at the start of the frame instead of the end,
+    // shaving one full field (~18 ms) off input-to-game latency on iOS.
+    Joystick_Update();
+#endif
 
     if ( Config.FrameRate != 7 ) {
         DispFrame = (DispFrame+1)%Config.FrameRate;
@@ -1124,7 +1129,9 @@ void WinX68k_Exec(const long clockMHz, const long vsync)
         }
     }
 
+#ifndef TARGET_IOS
     Joystick_Update();
+#endif
     FDD_SetFDInt();
 /*@GOROman
 */

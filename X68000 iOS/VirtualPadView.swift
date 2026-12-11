@@ -143,6 +143,7 @@ private final class DPadControl: UIView {
     private var trackingTouch: UITouch?
     private let ring = CAShapeLayer()
     private let knob = CAShapeLayer()
+    private let feedback = UISelectionFeedbackGenerator()
 
     override init(frame: CGRect) {
         super.init(frame: frame)
@@ -191,7 +192,7 @@ private final class DPadControl: UIView {
         let distance = hypot(dx, dy)
 
         var newBits: UInt8 = 0
-        if distance > radius * 0.25 {
+        if distance > radius * 0.18 {
             // 8 directions: 45° sectors centred on each axis and diagonal
             let angle = atan2(-dy, dx)
             let sector = Int((angle / (.pi / 4)).rounded())
@@ -215,14 +216,18 @@ private final class DPadControl: UIView {
 
         if newBits != bits {
             bits = newBits
-            if newBits != 0 { UISelectionFeedbackGenerator().selectionChanged() }
             onChange?(bits)
+            if newBits != 0 {
+                feedback.selectionChanged()
+                feedback.prepare()
+            }
         }
     }
 
     override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent?) {
         guard trackingTouch == nil, let touch = touches.first else { return }
         trackingTouch = touch
+        feedback.prepare()
         track(touch)
     }
 
@@ -250,6 +255,7 @@ private final class PadButton: UIView {
     private(set) var bits: UInt8 = 0
     private let circle = CAShapeLayer()
     private let label = UILabel()
+    private let feedback = UIImpactFeedbackGenerator(style: .light)
 
     init(title: String, bit: UInt8) {
         self.bit = bit
@@ -296,9 +302,11 @@ private final class PadButton: UIView {
     }
 
     override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent?) {
+        guard bits == 0 else { return }
         setPressed(true)
-        UIImpactFeedbackGenerator(style: .light).impactOccurred()
         onChange?()
+        feedback.impactOccurred()
+        feedback.prepare()
     }
 
     override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent?) {
@@ -318,6 +326,7 @@ private final class KeyButton: UIView {
     private let code: UInt32
     private var isPressed = false
     private let label = UILabel()
+    private let feedback = UIImpactFeedbackGenerator(style: .light)
 
     init(title: String, code: UInt32) {
         self.code = code
@@ -361,8 +370,9 @@ private final class KeyButton: UIView {
     override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent?) {
         guard !isPressed else { return }
         setPressed(true)
-        UIImpactFeedbackGenerator(style: .light).impactOccurred()
         onChange?(code, true)
+        feedback.impactOccurred()
+        feedback.prepare()
     }
 
     override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent?) {

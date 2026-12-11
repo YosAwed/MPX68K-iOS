@@ -30,5 +30,7 @@ void DS_SetVolumeMercury(long vol);
 void DSound_GetMonitorState(DSoundMonitorState* state);
 double X68000_GetAudioFramePosition(void);
 unsigned long DSound_GetRate(void);
+void DSound_SetMaxBacklogFrames(long maxFrames, long targetFrames);
+unsigned int DSound_GetTrimCount(void);
 
 #endif /* dswin_h__ */
