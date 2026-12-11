@@ -139,6 +139,73 @@ int main(void)
 	Joystick_Update();
 	assert(Joystick_Read(0) == (BYTE)~JOY_UP);
 
+	/* Sub-frame tap latch (enabled on iOS by default; tested explicitly here). */
+	Joystick_SetLatchShortPress(1);
+	X68000_Joystick_Set(0, 0);
+	Joystick_Update();
+	assert(Joystick_Read(0) == 0xff);
+	X68000_Joystick_Set(0, JOY_DOWN);
+	X68000_Joystick_Set(0, 0);
+	Joystick_Update();
+	assert(Joystick_Read(0) == (BYTE)~JOY_DOWN);
+	Joystick_Update();
+	assert(Joystick_Read(0) == 0xff);
+
+	/* Rapid direction reversal between frames does not assert opposite axes together. */
+	X68000_Joystick_Set(0, JOY_UP);
+	X68000_Joystick_Set(0, JOY_DOWN);
+	Joystick_Update();
+	assert(Joystick_Read(0) == (BYTE)~JOY_DOWN);
+
+	/* Holding then releasing clears on the immediate next frame without extra hold. */
+	X68000_Joystick_Set(0, JOY_TRG1);
+	Joystick_Update();
+	assert(Joystick_Read(0) == (BYTE)~JOY_TRG1);
+	X68000_Joystick_Set(0, 0);
+	Joystick_Update();
+	assert(Joystick_Read(0) == 0xff);
+
+	/* Physical gamepad sequence (JoyController.directionPadValue updates UP,
+	 * DOWN, LEFT, RIGHT in four separate calls): releasing any held direction
+	 * must take effect on the very next Joystick_Update(). */
+	{
+		const BYTE dirs[4] = { JOY_UP, JOY_DOWN, JOY_LEFT, JOY_RIGHT };
+		for (int d = 0; d < 4; ++d) {
+			BYTE held = dirs[d];
+			X68000_Joystick_Set(0, held);
+			Joystick_Update();
+			assert(Joystick_Read(0) == (BYTE)~held);
+			/* Four calls in UP -> DOWN -> LEFT -> RIGHT order clearing all axes. */
+			BYTE cur = held;
+			for (int k = 0; k < 4; ++k) {
+				cur &= (BYTE)~dirs[k];
+				X68000_Joystick_Set(0, cur);
+			}
+			Joystick_Update();
+			assert(Joystick_Read(0) == 0xff);
+		}
+	}
+
+	/* Compound virtual-pad input: while RIGHT is held across a frame boundary,
+	 * pressing TRG1 and then releasing RIGHT before the next update must leave
+	 * only TRG1 asserted (not RIGHT | TRG1). */
+	X68000_Joystick_Set(0, JOY_RIGHT);
+	Joystick_Update();
+	assert(Joystick_Read(0) == (BYTE)~JOY_RIGHT);
+	X68000_Joystick_Set(0, JOY_RIGHT | JOY_TRG1);
+	X68000_Joystick_Set(0, JOY_TRG1);
+	Joystick_Update();
+	assert(Joystick_Read(0) == (BYTE)~JOY_TRG1);
+
+	/* With latch disabled (macOS behavior), sub-frame press+release stays level-only. */
+	Joystick_SetLatchShortPress(0);
+	X68000_Joystick_Set(0, 0);
+	Joystick_Update();
+	X68000_Joystick_Set(0, JOY_DOWN);
+	X68000_Joystick_Set(0, 0);
+	Joystick_Update();
+	assert(Joystick_Read(0) == 0xff);
+
 	printf("PASS: CYBER STICK reports (Sharp driver reads at 10 / 24 MHz, slow polling, restart), idle lines, digital fallback (%ld port reads)\n", reads);
 	return 0;
 }
