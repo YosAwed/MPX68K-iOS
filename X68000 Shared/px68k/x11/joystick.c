@@ -218,17 +218,21 @@ void FASTCALL Joystick_Write(BYTE num, BYTE data)
 void X68000_Joystick_Set(BYTE num, BYTE data)
 {
 	if ( (num==0)||(num==1) ) {
+		// Detect rising edges against the previous active-low state before updating
+		// s_JoyData, so already-held directions/buttons are never re-latched.
+		BYTE newlyPressed = (BYTE)(data & s_JoyData[num]);
 		s_JoyData[num] = (BYTE)~data;   // Neg. Logic
 		if (cyber[num].enabled) {
 			s_JoyPendingPress[num] = 0;
 		} else {
-			// Latch newly pressed bits until the next frame so sub-frame taps
-			// (e.g. menu navigation on a touch D-pad) are not missed.
+			// Latch only newly pressed bits until the next frame so sub-frame taps
+			// (e.g. menu navigation on a touch D-pad) are not missed, without
+			// delaying the release of already-held directions or buttons.
 			if (data & JOY_UP)    s_JoyPendingPress[num] &= (BYTE)~JOY_DOWN;
 			if (data & JOY_DOWN)  s_JoyPendingPress[num] &= (BYTE)~JOY_UP;
 			if (data & JOY_LEFT)  s_JoyPendingPress[num] &= (BYTE)~JOY_RIGHT;
 			if (data & JOY_RIGHT) s_JoyPendingPress[num] &= (BYTE)~JOY_LEFT;
-			s_JoyPendingPress[num] |= data;
+			s_JoyPendingPress[num] |= newlyPressed;
 		}
 	}
 }
