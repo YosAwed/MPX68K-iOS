@@ -875,6 +875,9 @@ void WinX68k_Exec(const long clockMHz, const long vsync)
 
     SysPort_SetClockMHz(clockMHz);
     Joystick_SetCPUClockMHz(clockMHz);
+    // Latch fresh joystick input at the start of the frame instead of the end,
+    // shaving one full field (~18 ms) off input-to-game latency.
+    Joystick_Update();
 
     if ( Config.FrameRate != 7 ) {
         DispFrame = (DispFrame+1)%Config.FrameRate;
@@ -1124,7 +1127,6 @@ void WinX68k_Exec(const long clockMHz, const long vsync)
         }
     }
 
-    Joystick_Update();
     FDD_SetFDInt();
 /*@GOROman
 */

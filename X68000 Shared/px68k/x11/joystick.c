@@ -71,11 +71,15 @@ static uint64_t Joystick_Now(void)
 	return cpu_cycles + (uint64_t)((done > 0) ? done : 0);
 }
 
+static BYTE s_JoyData[2] = { 0xff, 0xff };
+static BYTE s_JoyPendingPress[2] = { 0x00, 0x00 };
+
 void X68000_Joystick_SetCyberStick(BYTE num, int enabled)
 {
 	if (num > 1) return;
 	cyber[num].enabled = enabled ? 1 : 0;
 	cyber[num].active = 0;
+	s_JoyPendingPress[num] = 0;
 }
 
 int X68000_Joystick_IsCyberStick(BYTE num)
@@ -164,6 +168,10 @@ void Joystick_Init(void)
 	JoyState1[1] = 0xff;
 	JoyPortData[0] = 0;
 	JoyPortData[1] = 0;
+	s_JoyData[0] = 0xff;
+	s_JoyData[1] = 0xff;
+	s_JoyPendingPress[0] = 0;
+	s_JoyPendingPress[1] = 0;
 
 
 }
@@ -191,8 +199,6 @@ BYTE FASTCALL Joystick_Read(BYTE num)
 }
 
 
-static BYTE s_JoyData[2] = { 0xff, 0xff };
-
 void FASTCALL Joystick_Write(BYTE num, BYTE data)
 {
 //    printf("Joystick %d:%02x\n", num, data);
@@ -211,13 +217,27 @@ void FASTCALL Joystick_Write(BYTE num, BYTE data)
 
 void X68000_Joystick_Set(BYTE num, BYTE data)
 {
-    if ( (num==0)||(num==1) ) s_JoyData[num] = ~data;   // Neg. Logic
+	if ( (num==0)||(num==1) ) {
+		s_JoyData[num] = (BYTE)~data;   // Neg. Logic
+		if (cyber[num].enabled) {
+			s_JoyPendingPress[num] = 0;
+		} else {
+			// Latch newly pressed bits until the next frame so sub-frame taps
+			// (e.g. menu navigation on a touch D-pad) are not missed.
+			if (data & JOY_UP)    s_JoyPendingPress[num] &= (BYTE)~JOY_DOWN;
+			if (data & JOY_DOWN)  s_JoyPendingPress[num] &= (BYTE)~JOY_UP;
+			if (data & JOY_LEFT)  s_JoyPendingPress[num] &= (BYTE)~JOY_RIGHT;
+			if (data & JOY_RIGHT) s_JoyPendingPress[num] &= (BYTE)~JOY_LEFT;
+			s_JoyPendingPress[num] |= data;
+		}
+	}
 }
 
 void FASTCALL Joystick_Update(void)
 {
-    for ( int i=0; i<2; ++i ) {
-        JoyState0[i] = s_JoyData[i];
-        JoyState1[i] = 0xff;    // for MD Pad 6B
-    }
+	for ( int i=0; i<2; ++i ) {
+		JoyState0[i] = (BYTE)(s_JoyData[i] & (BYTE)~s_JoyPendingPress[i]);
+		s_JoyPendingPress[i] = 0;
+		JoyState1[i] = 0xff;    // for MD Pad 6B
+	}
 }
