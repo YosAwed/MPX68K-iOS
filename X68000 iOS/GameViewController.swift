@@ -232,6 +232,8 @@ final class GameViewController: UIViewController {
     override func viewDidAppear(_ animated: Bool) {
         super.viewDidAppear(animated)
         becomeFirstResponder()
+        setNeedsUpdateOfScreenEdgesDeferringSystemGestures()
+        gameScene?.updatePreferredFrameRateIfNeeded()
         // シーン内の入力モード表示は macOS 向け。iOS では右上のボタンで切り替える。
         gameScene?.childNode(withName: "//InputModeButton")?.removeFromParent()
         let urls = pendingURLs
@@ -1488,6 +1490,8 @@ final class GameViewController: UIViewController {
     override var prefersStatusBarHidden: Bool { true }
 
     override var prefersHomeIndicatorAutoHidden: Bool { true }
+
+    override var preferredScreenEdgesDeferringSystemGestures: UIRectEdge { .all }
 
     override var supportedInterfaceOrientations: UIInterfaceOrientationMask { .all }
 

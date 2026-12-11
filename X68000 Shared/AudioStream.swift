@@ -99,17 +99,241 @@ class AudioStream {
 
 import Foundation
 import AudioToolbox
+#if os(iOS)
+import AVFoundation
+#endif
 
 func bridge<T : AnyObject>(_ obj : T) -> UnsafeRawPointer {
     return UnsafeRawPointer(Unmanaged.passUnretained(obj).toOpaque())
-    // return unsafeAddressOf(obj) // ***
 }
 
 func bridge<T : AnyObject>(_ ptr : UnsafeRawPointer) -> T {
     return Unmanaged<T>.fromOpaque(ptr).takeUnretainedValue()
-    // return unsafeBitCast(ptr, T.self) // ***
 }
 
+#if os(iOS)
+
+private func remoteIORenderCallback(
+    inRefCon: UnsafeMutableRawPointer,
+    ioActionFlags: UnsafeMutablePointer<AudioUnitRenderActionFlags>,
+    inTimeStamp: UnsafePointer<AudioTimeStamp>,
+    inBusNumber: UInt32,
+    inNumberFrames: UInt32,
+    ioData: UnsafeMutablePointer<AudioBufferList>?
+) -> OSStatus {
+    guard let ioData = ioData else { return noErr }
+    let abl = UnsafeMutableAudioBufferListPointer(ioData)
+    guard let first = abl.first, let mData = first.mData, inNumberFrames > 0 else {
+        return noErr
+    }
+
+    let capacityFrames = first.mDataByteSize / 4  // 16-bit stereo frames
+    let frames = min(inNumberFrames, capacityFrames)
+    let stream: AudioStream = bridge(inRefCon)
+
+    if frames > 0 && frames <= 8192 {
+        let mAudioDataPtr = UnsafeMutablePointer<Int16>(OpaquePointer(mData))
+        X68000_AudioCallBack(mAudioDataPtr, frames)
+        stream.tapRenderedAudio(mData, frameCount: Int(frames))
+    } else {
+        memset(mData, 0, Int(first.mDataByteSize))
+    }
+    return noErr
+}
+
+/// Low-latency iOS audio output backed directly by RemoteIO AudioUnit so the
+/// 5 ms AVAudioSession I/O buffer (AppDelegate) is not hidden behind multi-buffer
+/// AudioQueue latency.
+class AudioStream {
+    static var recordingTap: ((UnsafeRawPointer, Int, Int) -> Void)?
+
+    var dataFormat: AudioStreamBasicDescription
+    private var audioUnit: AudioComponentInstance? = nil
+    private let stateLock = NSLock()
+    private var isRunning: Bool = false
+
+    var samplingrate = 22050
+
+    init(samplingrate: Int) {
+        self.samplingrate = samplingrate
+
+        dataFormat = AudioStreamBasicDescription(
+            mSampleRate:        Float64(samplingrate),
+            mFormatID:          kAudioFormatLinearPCM,
+            mFormatFlags:       kAudioFormatFlagIsSignedInteger | kAudioFormatFlagIsPacked,
+            mBytesPerPacket:    4,
+            mFramesPerPacket:   1,
+            mBytesPerFrame:     4,
+            mChannelsPerFrame:  2,
+            mBitsPerChannel:    16,
+            mReserved:          0
+        )
+
+        setupAudioUnit()
+    }
+
+    deinit {
+        close()
+    }
+
+    private func setupAudioUnit() {
+        var desc = AudioComponentDescription(
+            componentType: kAudioUnitType_Output,
+            componentSubType: kAudioUnitSubType_RemoteIO,
+            componentManufacturer: kAudioUnitManufacturer_Apple,
+            componentFlags: 0,
+            componentFlagsMask: 0
+        )
+
+        guard let component = AudioComponentFindNext(nil, &desc) else {
+            errorLog("RemoteIO AudioComponent not found", category: .audio)
+            return
+        }
+
+        var unit: AudioComponentInstance?
+        let newStatus = AudioComponentInstanceNew(component, &unit)
+        guard newStatus == noErr, let unit else {
+            errorLog("Failed to create RemoteIO AudioUnit: \(newStatus)", category: .audio)
+            return
+        }
+
+        // Enable output on bus 0 (playback)
+        var enableOutput: UInt32 = 1
+        var status = AudioUnitSetProperty(
+            unit,
+            kAudioOutputUnitProperty_EnableIO,
+            kAudioUnitScope_Output,
+            0,
+            &enableOutput,
+            UInt32(MemoryLayout<UInt32>.size)
+        )
+        if status != noErr {
+            errorLog("Failed to enable RemoteIO output: \(status)", category: .audio)
+        }
+
+        // Set PCM input format on output bus 0; RemoteIO converts to hardware rate/format.
+        var streamFormat = dataFormat
+        status = AudioUnitSetProperty(
+            unit,
+            kAudioUnitProperty_StreamFormat,
+            kAudioUnitScope_Input,
+            0,
+            &streamFormat,
+            UInt32(MemoryLayout<AudioStreamBasicDescription>.size)
+        )
+        if status != noErr {
+            errorLog("Failed to set RemoteIO stream format: \(status)", category: .audio)
+        }
+
+        // Allow up to 4096 frames per slice so background playback survives screen lock.
+        var maxFrames: UInt32 = 4096
+        status = AudioUnitSetProperty(
+            unit,
+            kAudioUnitProperty_MaximumFramesPerSlice,
+            kAudioUnitScope_Global,
+            0,
+            &maxFrames,
+            UInt32(MemoryLayout<UInt32>.size)
+        )
+        if status != noErr {
+            errorLog("Failed to set RemoteIO max frames per slice: \(status)", category: .audio)
+        }
+
+        var callbackStruct = AURenderCallbackStruct(
+            inputProc: remoteIORenderCallback,
+            inputProcRefCon: UnsafeMutableRawPointer(mutating: bridge(self))
+        )
+        status = AudioUnitSetProperty(
+            unit,
+            kAudioUnitProperty_SetRenderCallback,
+            kAudioUnitScope_Input,
+            0,
+            &callbackStruct,
+            UInt32(MemoryLayout<AURenderCallbackStruct>.size)
+        )
+        if status != noErr {
+            errorLog("Failed to set RemoteIO render callback: \(status)", category: .audio)
+        }
+
+        status = AudioUnitInitialize(unit)
+        if status != noErr {
+            errorLog("Failed to initialize RemoteIO AudioUnit: \(status)", category: .audio)
+            AudioComponentInstanceDispose(unit)
+            return
+        }
+
+        self.audioUnit = unit
+        debugLog("RemoteIO AudioUnit initialized at \(samplingrate) Hz", category: .audio)
+    }
+
+    /// Seconds until OPM/ADPCM audio the emulation generates now is played: the core's
+    /// ring-buffer backlog plus the hardware I/O buffer and output latency.
+    /// nil while the unit is not running. Callable from any thread.
+    func pendingOutputSeconds() -> TimeInterval? {
+        stateLock.lock()
+        let running = isRunning
+        stateLock.unlock()
+        guard running, samplingrate > 0 else { return nil }
+        let session = AVAudioSession.sharedInstance()
+        let hwLatency = max(0.0, session.outputLatency) + max(0.0, session.ioBufferDuration)
+        let backlog = max(0, Int64(X68000_GetAudioBacklogFrames()))
+        return hwLatency + Double(backlog) / Double(samplingrate)
+    }
+
+    func tapRenderedAudio(_ audioData: UnsafeMutableRawPointer?, frameCount: Int) {
+        guard frameCount > 0,
+              let audioData = audioData,
+              let recordingTap = AudioStream.recordingTap else {
+            return
+        }
+
+        recordingTap(UnsafeRawPointer(audioData), frameCount, samplingrate)
+    }
+
+    func play() {
+        debugLog("Audio Play", category: .audio)
+        guard let unit = audioUnit else { return }
+        let result = AudioOutputUnitStart(unit)
+        if result != noErr {
+            errorLog("Failed to start RemoteIO AudioUnit: \(result)", category: .audio)
+        } else {
+            stateLock.lock()
+            isRunning = true
+            stateLock.unlock()
+        }
+    }
+
+    func stop() {
+        debugLog("Audio Stop", category: .audio)
+        guard let unit = audioUnit else { return }
+        let result = AudioOutputUnitStop(unit)
+        if result != noErr {
+            errorLog("Failed to stop RemoteIO AudioUnit: \(result)", category: .audio)
+        }
+        stateLock.lock()
+        isRunning = false
+        stateLock.unlock()
+    }
+
+    func pause() {
+        debugLog("Audio Pause", category: .audio)
+        stop()
+    }
+
+    func close() {
+        debugLog("Audio Close", category: .audio)
+        guard let unit = audioUnit else { return }
+        AudioOutputUnitStop(unit)
+        AudioUnitUninitialize(unit)
+        AudioComponentInstanceDispose(unit)
+        audioUnit = nil
+        stateLock.lock()
+        isRunning = false
+        stateLock.unlock()
+    }
+}
+
+#else
 
 func outputCallback(_ data: UnsafeMutableRawPointer?, queue: AudioQueueRef, buffer: AudioQueueBufferRef) {
     
@@ -145,13 +369,7 @@ class AudioStream {
     var dataFormat:     AudioStreamBasicDescription
     var queue:          AudioQueueRef? = nil
 
-    // iOS: 3 buffers x ~25ms for low latency (the refill callback covers
-    // underruns). macOS keeps the original 4 x ~100ms: this file is shared.
-    #if os(iOS)
-    var buffers =       [AudioQueueBufferRef?](repeating: nil, count: 3)
-    #else
     var buffers =       [AudioQueueBufferRef?](repeating: nil, count: 4)
-    #endif
 
     var bufferByteSize: UInt32
     private var framesPerBuffer: UInt32 = 0
@@ -177,15 +395,7 @@ class AudioStream {
             mReserved:          0
         )
 
-        // Calculate buffer size based on sample rate. On iOS ~25ms per buffer
-        // keeps action-game sound latency low; the output callback synchronously
-        // generates any shortfall, so small buffers do not underrun into silence.
-        // macOS keeps the original ~100ms.
-        #if os(iOS)
-        let bufferDurationSeconds: Float64 = 0.025
-        #else
         let bufferDurationSeconds: Float64 = 0.1
-        #endif
         let framesPerBuffer = UInt32(Float64(samplingrate) * bufferDurationSeconds)
         self.framesPerBuffer = framesPerBuffer
         bufferByteSize = framesPerBuffer * dataFormat.mBytesPerFrame
@@ -340,5 +550,7 @@ class AudioStream {
         }
     }
 }
+
+#endif
 
 #endif

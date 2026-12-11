@@ -32,16 +32,24 @@
 //#include    "mercury.h"
 #include    "fmg_wrap.h"
 #include    "dc_block.h"
+#ifdef __APPLE__
 #include    <TargetConditionals.h>
+#else
+#define TARGET_OS_IPHONE 0
+#endif
 
 // Extra samples generated on an underrun. The ring backlog is output latency, so iOS
 // keeps the slack small; macOS keeps its original margins.
 #if TARGET_OS_IPHONE
 #define REFILL_SLACK_CALLBACK 128
 #define REFILL_SLACK_SEND     128
+#define DSOUND_DEFAULT_MAX_BACKLOG_MS    36
+#define DSOUND_DEFAULT_TARGET_BACKLOG_MS 15
 #else
 #define REFILL_SLACK_CALLBACK 512
 #define REFILL_SLACK_SEND     256
+#define DSOUND_DEFAULT_MAX_BACKLOG_MS    0
+#define DSOUND_DEFAULT_TARGET_BACKLOG_MS 0
 #endif
 
 // Use a direct mixing path from the audio callback
@@ -67,6 +75,12 @@ static volatile long s_dsound_threshold = 10000000L;
 BYTE rsndbuf[PCMBUF_SIZE];
 static volatile unsigned int s_dsound_last_callback_bytes = 0;
 static volatile unsigned int s_dsound_refill_count = 0;
+static volatile unsigned int s_dsound_trim_count = 0;
+// High-water backlog cap (bytes) for low-latency playback on iOS. When > 0 and
+// the unread ring data exceeds callback_len + max, audio_callback skips oldest
+// excess audio down to callback_len + target with a short crossfade.
+static long s_dsound_max_backlog_bytes = 0;
+static long s_dsound_target_backlog_bytes = 0;
 // Frames of mixed audio written to the ring buffer since start (the timeline that
 // MIDI byte timestamps refer to). Written by the emulation and by underrun refills.
 static volatile long long s_dsound_frames_written = 0;
@@ -96,8 +110,37 @@ int DSound_Init(unsigned long rate, unsigned long buflen)
 
     ratebase = (DWORD)rate;
     DCBlock_Init(&s_dsound_dc_block, rate);
+    s_dsound_refill_count = 0;
+    s_dsound_trim_count = 0;
+    if (DSOUND_DEFAULT_MAX_BACKLOG_MS > 0) {
+        DSound_SetMaxBacklogFrames(
+            (long)((rate * DSOUND_DEFAULT_MAX_BACKLOG_MS) / 1000),
+            (long)((rate * DSOUND_DEFAULT_TARGET_BACKLOG_MS) / 1000));
+    } else {
+        DSound_SetMaxBacklogFrames(0, 0);
+    }
 
     return TRUE;
+}
+
+void DSound_SetMaxBacklogFrames(long maxFrames, long targetFrames)
+{
+    const long maxRingFrames = (long)(PCMBUF_SIZE / 4) - 64;
+    if (maxFrames <= 0) {
+        __atomic_store_n(&s_dsound_max_backlog_bytes, 0L, __ATOMIC_RELEASE);
+        __atomic_store_n(&s_dsound_target_backlog_bytes, 0L, __ATOMIC_RELEASE);
+        return;
+    }
+    if (maxFrames > maxRingFrames) maxFrames = maxRingFrames;
+    if (targetFrames < 0) targetFrames = 0;
+    if (targetFrames > maxFrames) targetFrames = maxFrames;
+    __atomic_store_n(&s_dsound_target_backlog_bytes, targetFrames * 4L, __ATOMIC_RELEASE);
+    __atomic_store_n(&s_dsound_max_backlog_bytes, maxFrames * 4L, __ATOMIC_RELEASE);
+}
+
+unsigned int DSound_GetTrimCount(void)
+{
+    return s_dsound_trim_count;
 }
 
 void
@@ -174,8 +217,8 @@ static void sound_send_locked(int length)
             remain -= frames;
             continue;
         }
+        BYTE *writePtr = __atomic_load_n(&pbwp, __ATOMIC_RELAXED);
         while (writtenSamples < samples) {
-            BYTE *writePtr = pbwp;
             int bytesToEnd = (int)(pbep - writePtr);
             int samplesToEnd = bytesToEnd / sizeof(short);
             int chunkSamples = samples - writtenSamples;
@@ -191,12 +234,13 @@ static void sound_send_locked(int length)
             }
 
             int bytesWritten = chunkSamples * (int)sizeof(short);
-            pbwp += bytesWritten;
-            if (pbwp >= pbep) {
-                pbwp = pbsp + (pbwp - pbep);
+            writePtr += bytesWritten;
+            if (writePtr >= pbep) {
+                writePtr = pbsp + (writePtr - pbep);
             }
             writtenSamples += chunkSamples;
         }
+        __atomic_store_n(&pbwp, writePtr, __ATOMIC_RELEASE);
 
         remain -= frames;
     }
@@ -206,10 +250,12 @@ static void sound_send_locked(int length)
 
 static long DSound_BufferDataBytes(void)
 {
-    if (pbrp <= pbwp) {
-        return (long)(pbwp - pbrp);
+    BYTE *rp = __atomic_load_n(&pbrp, __ATOMIC_ACQUIRE);
+    BYTE *wp = __atomic_load_n(&pbwp, __ATOMIC_ACQUIRE);
+    if (rp <= wp) {
+        return (long)(wp - rp);
     }
-    return (long)((pbep - pbrp) + (pbwp - pbsp));
+    return (long)((pbep - rp) + (wp - pbsp));
 }
 
 // Position of the emulated moment "now" on the audio timeline, in output frames:
@@ -340,91 +386,85 @@ void X68000_AudioCallBack(void* buffer, const unsigned int sample)
 }
 
 
+static void copy_from_ring(BYTE *dst, long offsetBytes, long lenBytes, long ringBytes)
+{
+   long first = ringBytes - offsetBytes;
+   if (first >= lenBytes) {
+      memcpy(dst, pbsp + offsetBytes, (size_t)lenBytes);
+   } else {
+      memcpy(dst, pbsp + offsetBytes, (size_t)first);
+      memcpy(dst + first, pbsp, (size_t)(lenBytes - first));
+   }
+}
+
 void audio_callback(void *buffer, int len)
 {
-   int lena, lenb, datalen;
-   BYTE *buf;
+   long ringBytes, datalen, readOffset;
+   long maxBacklog, targetBacklog;
+   BYTE *rp, *wp;
+
+   if (len <= 0) return;
    s_dsound_last_callback_bytes = (unsigned int)len;
 
-cb_start:
-   if (pbrp <= pbwp)
-   {
-      // pcmbuffer
-      // +---------+-------------+----------+
-      // |         |/////////////|          |
-      // +---------+-------------+----------+
-      // A         A<--datalen-->A          A
-      // |         |             |          |
-      // pbsp     pbrp          pbwp       pbep
-
-      datalen = (int)(pbwp - pbrp);  // pcmbufferサイズ(192k)内なのでintへ明示キャスト
-
-      // needs more data - generate extra to prevent underruns
-	   if (datalen < len) {
-		   int extra_samples = ((len - datalen) / 4) + REFILL_SLACK_CALLBACK;
-		   s_dsound_refill_count++;
-		   DSound_Send(extra_samples);
-//		   printf("MORE!");
-	   }
-
-#if 0
-      datalen = (int)(pbwp - pbrp);  // pcmbufferサイズ(192k)内なのでintへ明示キャスト
-//	   printf("%d\n",datalen);
-	   if (datalen < len) {
-         printf("xxxxx not enough sound data: %5d/%5d xxxxx\n",datalen, len);
-	   }
-#endif
-
-      // change to TYPEC or TYPED
-	   if (pbrp > pbwp) {
-         goto cb_start;
-	   }
-	   
-      buf = pbrp;
-      pbrp += len;
-      //printf("TYPEA: ");
+   ringBytes = (long)(pbep - pbsp);
+   if ((long)len >= ringBytes) {
+      memset(buffer, 0, (size_t)len);
+      return;
    }
-   else
-   {
-      // pcmbuffer
-      // +---------+-------------+----------+
-      // |/////////|             |//////////|
-      // +------+--+-------------+----------+
-      // <-lenb->  A             <---lena--->
-      // A         |             A          A
-      // |         |             |          |
-      // pbsp     pbwp          pbrp       pbep
 
-      lena = (int)(pbep - pbrp);
-      if (lena >= len)
-      {
-         buf = pbrp;
-         pbrp += len;
-         //printf("TYPEC: ");
-      }
-      else
-      {
-         lenb = len - lena;
+   rp = __atomic_load_n(&pbrp, __ATOMIC_RELAXED);
+   wp = __atomic_load_n(&pbwp, __ATOMIC_ACQUIRE);
+   datalen = (rp <= wp) ? (long)(wp - rp) : (long)((pbep - rp) + (wp - pbsp));
 
-         int available = (int)(pbwp - pbsp);
-         if (available < lenb) {
-            int needed_samples = ((lenb - available) / 4) + REFILL_SLACK_SEND;
-            s_dsound_refill_count++;
-            DSound_Send(needed_samples);
+   // Cap accumulated backlog (e.g. after a disk-load hitch or pause/resume) by
+   // skipping the oldest excess audio with a short linear crossfade.
+   maxBacklog = __atomic_load_n(&s_dsound_max_backlog_bytes, __ATOMIC_ACQUIRE);
+   targetBacklog = __atomic_load_n(&s_dsound_target_backlog_bytes, __ATOMIC_ACQUIRE);
+   if (maxBacklog > 0 && datalen > (long)len + maxBacklog) {
+      long dropBytes = (datalen - ((long)len + targetBacklog)) & ~3L;
+      if (dropBytes > 0) {
+         long oldOff = (long)(rp - pbsp);
+         long newOff = (oldOff + dropBytes) % ringBytes;
+         long ringFrames = ringBytes / 4;
+         long outFrames = (long)len / 4;
+         long dropFrames = dropBytes / 4;
+         long fadeFrames = 32;
+         if (fadeFrames > outFrames) fadeFrames = outFrames;
+         if (fadeFrames > dropFrames) fadeFrames = dropFrames;
+
+         short *out = (short *)buffer;
+         long oldFrameBase = oldOff / 4;
+         long newFrameBase = newOff / 4;
+         for (long i = 0; i < fadeFrames; i++) {
+            const short *sOld = (const short *)(pbsp + (((oldFrameBase + i) % ringFrames) * 4));
+            const short *sNew = (const short *)(pbsp + (((newFrameBase + i) % ringFrames) * 4));
+            long wNew = i;
+            long wOld = fadeFrames - i;
+            out[i * 2]     = (short)((sOld[0] * wOld + sNew[0] * wNew) / fadeFrames);
+            out[i * 2 + 1] = (short)((sOld[1] * wOld + sNew[1] * wNew) / fadeFrames);
          }
-#if 0
-         if (available < lenb)
-            printf("xxxxx not enough sound data xxxxx\n");
-#endif
-         memcpy(rsndbuf, pbrp, lena);
-         memcpy(&rsndbuf[lena], pbsp, lenb);
-         buf = rsndbuf;
-         pbrp = pbsp + lenb;
-         //printf("TYPED: ");
+
+         long remainBytes = (long)len - fadeFrames * 4;
+         if (remainBytes > 0) {
+            long copyOff = (newOff + fadeFrames * 4) % ringBytes;
+            copy_from_ring((BYTE *)buffer + fadeFrames * 4, copyOff, remainBytes, ringBytes);
+         }
+
+         BYTE *nextRp = pbsp + ((newOff + len) % ringBytes);
+         __atomic_store_n(&pbrp, nextRp, __ATOMIC_RELEASE);
+         s_dsound_trim_count++;
+         return;
       }
    }
-//    printf("SND:%p %p %d\n", buffer, buf, len);
-   
-   // Copy audio data to output buffer (no additional silence gating)
-   memcpy(buffer, buf, len);
+
+   if (datalen < (long)len) {
+      int extra_samples = (((int)len - (int)datalen) / 4) + REFILL_SLACK_CALLBACK;
+      s_dsound_refill_count++;
+      DSound_Send(extra_samples);
+   }
+
+   readOffset = (long)(rp - pbsp);
+   copy_from_ring((BYTE *)buffer, readOffset, (long)len, ringBytes);
+   BYTE *nextRp = pbsp + ((readOffset + len) % ringBytes);
+   __atomic_store_n(&pbrp, nextRp, __ATOMIC_RELEASE);
 }

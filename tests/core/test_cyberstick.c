@@ -139,6 +139,32 @@ int main(void)
 	Joystick_Update();
 	assert(Joystick_Read(0) == (BYTE)~JOY_UP);
 
+	/* Sub-frame tap: pressing and releasing between two Joystick_Update() calls
+	 * is latched for one frame so short taps are not dropped, then released. */
+	X68000_Joystick_Set(0, 0);
+	Joystick_Update();
+	assert(Joystick_Read(0) == 0xff);
+	X68000_Joystick_Set(0, JOY_DOWN);
+	X68000_Joystick_Set(0, 0);
+	Joystick_Update();
+	assert(Joystick_Read(0) == (BYTE)~JOY_DOWN);
+	Joystick_Update();
+	assert(Joystick_Read(0) == 0xff);
+
+	/* Rapid direction reversal between frames does not assert opposite axes together. */
+	X68000_Joystick_Set(0, JOY_UP);
+	X68000_Joystick_Set(0, JOY_DOWN);
+	Joystick_Update();
+	assert(Joystick_Read(0) == (BYTE)~JOY_DOWN);
+
+	/* Holding then releasing clears on the immediate next frame without extra hold. */
+	X68000_Joystick_Set(0, JOY_TRG1);
+	Joystick_Update();
+	assert(Joystick_Read(0) == (BYTE)~JOY_TRG1);
+	X68000_Joystick_Set(0, 0);
+	Joystick_Update();
+	assert(Joystick_Read(0) == 0xff);
+
 	printf("PASS: CYBER STICK reports (Sharp driver reads at 10 / 24 MHz, slow polling, restart), idle lines, digital fallback (%ld port reads)\n", reads);
 	return 0;
 }
