@@ -42,8 +42,7 @@ final class MT32Synthesizer: InternalMIDISynthesizer {
     private let format = AVAudioFormat(standardFormatWithSampleRate: 48000, channels: 2)!
     private var generation = 0
     private var running = false
-    // Munt limits fragmented SysEx to 32 KiB. Keep complete dumps intact.
-    private var pendingMIDI = SC55MIDIEventQueue(delivery: .completeMessages)
+    private var pendingMIDI = SC55MIDIEventQueue.forMT32()
     private var bufferClock = InternalSynthBufferClock()
     private var clockGeneration = -1
     // 384 frames = 8 ms, the same period as the SC-55 (512 frames at 64 kHz).
@@ -258,7 +257,7 @@ final class MT32Synthesizer: InternalMIDISynthesizer {
         running = false
         player.stop()
         engine.stop()
-        pendingMIDI = SC55MIDIEventQueue(delivery: .completeMessages)
+        pendingMIDI = SC55MIDIEventQueue.forMT32()
         if wasLoaded {
             X68MT32_Unload()
             DispatchQueue.main.async { self.loadedROMDescription = nil }
@@ -270,7 +269,7 @@ final class MT32Synthesizer: InternalMIDISynthesizer {
             guard self.running else { return }
             self.generation += 1
             self.player.stop()
-            self.pendingMIDI = SC55MIDIEventQueue(delivery: .completeMessages)
+            self.pendingMIDI = SC55MIDIEventQueue.forMT32()
             guard X68MT32_Reset() else {
                 self.fail("MT-32のリセットに失敗しました。")
                 return

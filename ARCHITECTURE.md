@@ -343,9 +343,10 @@ This architecture enables MPX68K to provide authentic X68000 emulation while mai
 ## Internal SC-55 MIDI destination
 
 `MIDIController` routes MIDI to CoreMIDI, `SC55Synthesizer` or `MT32Synthesizer`.
-The SC-55 UART receives SysEx fragments as each emulated frame delivers them,
-preserving interleaved realtime bytes. Other destinations receive a complete
-SysEx at its final byte and realtime messages separately. A new status can
+On iOS the SC-55 UART receives SysEx fragments at frame boundaries and before
+interleaved realtime bytes. Each fragment takes its own last byte's timestamp,
+not the realtime byte's. Other destinations and macOS receive a complete SysEx
+at its final byte and realtime messages separately. On iOS a new status can
 interrupt an incomplete SysEx, and F0 clears running status.
 Internal MIDI captures a monotonic arrival
 deadline and applies the configured delay on the audio worker, without waiting for
@@ -409,7 +410,8 @@ before each buffer, generation tokens, and iOS restart after configuration chang
 and interruptions. It renders at 48 kHz (`AnalogOutputMode_ACCURATE`) and needs no
 firmware warmup. The audio worker borrows the queued bytes during each synchronous
 bridge call. The SC-55 UART accepts chunks of up to 1 KiB. Munt receives complete
-events to avoid its 32 KiB fragmented SysEx limit. The host queue is bounded at
+events on iOS to avoid its 32 KiB fragmented SysEx limit; macOS retains 1 KiB
+chunks. The host queue is bounded at
 64 KiB per module.
 
 ROMs are found by content, not by name: every plausibly sized file in the folder is
