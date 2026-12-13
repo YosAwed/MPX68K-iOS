@@ -39,12 +39,12 @@ An MMDSP-style monitor of the OPM (YM2151) and ADPCM: for each of the eight FM c
 
 ## Set up ROMs and disk images
 
-The emulator requires these X68000 system ROM files:
+Choose **one** of these setups:
 
-| File | Purpose |
-| --- | --- |
-| `IPLROM.DAT` | X68000 system IPL ROM |
-| `CGROM.DAT` | Character generator ROM |
+- An XEiJ full ROM image (1 MiB, 1,048,576 bytes) named `IPLROM.DAT` or `XEIJROM.DAT`. No separate `CGROM.DAT` is needed.
+- The usual `IPLROM.DAT` (128 KiB) and `CGROM.DAT` (768 KiB) pair.
+
+The picker saves full images as `XEIJROM.DAT` to preserve the split files. `XEIJROM.DAT` takes priority at startup. To switch back, move it out of the ROM folder and restart with the split files.
 
 On first launch, MPX68K prompts you to select any missing ROM files. You can also copy files in the Files app to:
 
@@ -113,6 +113,8 @@ make -C tests/core
 make -C tests/mt32
 make -C tests/sc55
 ```
+
+When `swiftc` is available, `make -C tests/core` also runs the synthetic XEiJ image checks. To run them alone, use `sh tests/xeijrom/run-host-tests.sh`.
 
 `tests/mt32` and `tests/sc55` also have a `rom` target for checks with real ROM files (for example `make -C tests/mt32 rom ROM_DIR=...`).
 
