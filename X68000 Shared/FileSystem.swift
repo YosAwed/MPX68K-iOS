@@ -2379,13 +2379,11 @@ class FileSystem {
     // MARK: - ROM Management
     #if os(iOS)
     private func unifiedROMURL() -> URL? {
-        // Prefer the named image alongside the IPL, then the normal search paths.
-        let ipl = findFileInDocuments("IPLROM.DAT")
-        let sibling = ipl.flatMap {
-            searchInDirectory($0.deletingLastPathComponent(), filename: UnifiedROM.filename)
+        guard let documents = try? FileManager.default.url(for: .documentDirectory, in: .userDomainMask,
+                                                            appropriateFor: nil, create: false) else { return nil }
+        return UnifiedROM.firstImage(in: getSearchDirectories(containerURL: documents)) { directory, name in
+            self.searchInDirectory(directory, filename: name)
         }
-        let named = sibling ?? findFileInDocuments(UnifiedROM.filename)
-        return UnifiedROM.candidate(in: [named, ipl].compactMap { $0 })
     }
 
     private func loadUnifiedROM(_ url: URL) -> Result<Void, ROMLoadError> {
