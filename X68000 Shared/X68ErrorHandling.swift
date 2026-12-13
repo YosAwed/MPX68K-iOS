@@ -77,6 +77,9 @@ enum ROMLoadError: LocalizedError {
     case missingFile(String)
     case invalidSize(String, expected: Int, actual: Int)
     case blankContent(String)
+    #if os(iOS)
+    case unifiedROM(String, String)
+    #endif
     case invalidHeader(String)               // SCSIEXROM: マーカー文字列なし
 
     var errorDescription: String? {
@@ -87,6 +90,10 @@ enum ROMLoadError: LocalizedError {
             return "\(name) のサイズが不正です。\n期待: \(expected) バイト / 実際: \(actual) バイト\n対応機種用の正しい ROM ファイルを使用してください。"
         case .blankContent(let name):
             return "\(name) が空または未初期化です（全バイトが同一値）。\n対応機種用の正しい ROM ファイルを使用してください。"
+        #if os(iOS)
+        case .unifiedROM(let name, let reason):
+            return "\(name): \(reason)\n「ファイル」アプリで ROM を入れ替えてから再起動してください。"
+        #endif
         case .invalidHeader(let name):
             return "\(name) は有効な SCSI 拡張 ROM ではありません。\nCZ-6BS1 互換の SCSIEXROM.DAT を使用してください。"
         }
