@@ -2,6 +2,30 @@ import Foundation
 
 @main
 struct SC55HostChecks {
+    static func checkSysExFragments() {
+        // Deliver the fragment on its last byte, before the realtime clock.
+        var fragment = TimedSysExBuffer()
+        fragment.append(0xF0, at: -0.004)
+        fragment.append(0x41, at: -0.003)
+        let beforeClock = fragment.take()!
+        precondition(beforeClock.bytes == [0xF0, 0x41] && beforeClock.offset == -0.003)
+        precondition(fragment.take() == nil)
+        fragment.append(0xF7, at: 0)
+        let end = fragment.take()!
+        precondition(end.bytes == [0xF7] && end.offset == 0)
+
+        // macOS retains the original 1 KiB stream chunks for Munt.
+        var mt32 = SC55MIDIEventQueue.forMT32()
+        precondition(mt32.enqueue([UInt8](repeating: 0x41, count: 2050), deadline: 1))
+        var sizes: [Int] = []
+        mt32.flush(dueBy: 1) { sizes.append($0.count); return true }
+        #if os(iOS)
+        precondition(sizes == [2050])
+        #else
+        precondition(sizes == [1024, 1024, 2])
+        #endif
+    }
+
     static func checkMIDIDeadlines() {
         var queue = SC55MIDIEventQueue()
         let noteOn: [UInt8] = [0x90, 60, 100]
@@ -76,6 +100,7 @@ struct SC55HostChecks {
     }
 
     static func main() throws {
+        checkSysExFragments()
         checkMIDIDeadlines()
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)

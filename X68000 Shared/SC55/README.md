@@ -68,8 +68,9 @@ audio worker, rather than a second wait for a SpriteKit frame. Three reusable
 512-frame buffers replace the former 1024-frame buffers: queued audio is 24 ms
 instead of 48 ms. Each event is delivered between partial renders at the frame of
 its deadline (2026-09-26; previously all due events went at the buffer start).
-The X68000 hands off MIDI once per emulated frame. The host forwards SysEx
+The X68000 hands off MIDI once per emulated frame. On iOS the host forwards SysEx
 fragments to the UART each frame in wire order, including realtime messages.
+Each fragment is timed by its last byte. macOS keeps SysEx intact until F7.
 The UART drains during the transfer. A rejected chunk remains queued for the
 next audio buffer. See `ARCHITECTURE.md` for FM/ADPCM synchronization.
 Host tests cover deadline ordering, long SysEx backpressure and cancellation.

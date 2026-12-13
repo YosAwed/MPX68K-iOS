@@ -23,8 +23,9 @@ The 8 KiB table preserves the original truncation for each fractional input.
   renders the default 16-bit integer signal into reusable storage and uses
   Munt's conversion to float while splitting the stereo channels.
 - A raw MIDI byte stream parsed by `DefaultMidiStreamParser`, so running status and
-  SysEx may be split across calls. The app delivers each complete SysEx in one
-  call to avoid the parser's 32 KiB limit on fragments. The host queue holds
+  SysEx may be split across calls. iOS delivers each complete SysEx in one call
+  to avoid the parser's 32 KiB limit on fragments. macOS retains the original
+  1 KiB chunks. The host queue holds
   up to 64 KiB of pending data.
 - Reset power-cycles the unit by reopening the synth with the same ROM images.
 - Debug and LCD messages are swallowed.

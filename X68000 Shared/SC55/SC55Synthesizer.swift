@@ -1,6 +1,23 @@
 import AVFoundation
 import Foundation
 
+/// A realtime byte can trigger a flush but isn't part of the fragment's timing.
+struct TimedSysExBuffer {
+    private(set) var bytes: [UInt8] = []
+    private var lastByteOffset: TimeInterval = 0
+
+    mutating func append(_ byte: UInt8, at offset: TimeInterval) {
+        bytes.append(byte)
+        lastByteOffset = offset
+    }
+
+    mutating func take() -> (bytes: [UInt8], offset: TimeInterval)? {
+        guard !bytes.isEmpty else { return nil }
+        defer { bytes = [] }
+        return (bytes, lastByteOffset)
+    }
+}
+
 /// Monotonic deadlines and FIFO byte order, including SysEx across UART backpressure.
 struct SC55MIDIEventQueue {
     static let byteLimit = 65536
@@ -9,6 +26,16 @@ struct SC55MIDIEventQueue {
 
     init(delivery: Delivery = .uart) {
         self.delivery = delivery
+    }
+
+    static func forMT32() -> SC55MIDIEventQueue {
+        #if os(iOS)
+        // Munt limits fragmented SysEx to 32 KiB. Keep complete dumps intact.
+        return SC55MIDIEventQueue(delivery: .completeMessages)
+        #else
+        // Preserve the macOS bridge's original 1 KiB stream chunks.
+        return SC55MIDIEventQueue()
+        #endif
     }
 
     private struct Event {
