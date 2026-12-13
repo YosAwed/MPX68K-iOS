@@ -2409,7 +2409,7 @@ class FileSystem {
 
     func missingROMFilenames() -> [String] {
         #if os(iOS)
-        if unifiedROMURL() != nil { return [] }
+        if let image = unifiedROMURL(), UnifiedROM.isUsableImage(at: image) { return [] }
         #endif
         let required = ["IPLROM.DAT", "CGROM.DAT"]
         return required.filter { findFileInDocuments($0) == nil }
@@ -2541,10 +2541,17 @@ class FileSystem {
         cgromLoadedFromUnifiedROM = false
         X68000_ClearExtIPLROM()
         if let image = unifiedROMURL() {
-            if case .failure(let error) = loadUnifiedROM(image) {
-                return .failure(error)
+            switch loadUnifiedROM(image) {
+            case .success:
+                return loadExternalSCSIROM(selectedStorageBusMode: selectedStorageBusMode)
+            case .failure(let error):
+                // A broken unified image must not block a complete split pair.
+                guard findFileInDocuments("IPLROM.DAT") != nil,
+                      findFileInDocuments("CGROM.DAT") != nil else {
+                    return .failure(error)
+                }
+                warningLog("Unified ROM \(image.lastPathComponent) is unusable (\(error.localizedDescription)); falling back to split IPLROM.DAT/CGROM.DAT", category: .fileSystem)
             }
-            return loadExternalSCSIROM(selectedStorageBusMode: selectedStorageBusMode)
         }
         #endif
 

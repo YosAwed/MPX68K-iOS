@@ -144,5 +144,19 @@ struct UnifiedROMChecks {
         try withSCSIIn.write(to: legacy)
         guard selected() == legacy else { fatalError("FAIL: legacy full IPL fallback") }
         print("PASS: directory priority for both full ROM names and legacy fallback")
+
+        // Usability is a content check, not a name/size check: a corrupt
+        // XEIJROM.DAT is still picked by name, but must not count as usable
+        // (FileSystem falls back to the split pair in that case).
+        let brokenDir = folder.appendingPathComponent("broken")
+        try fm.createDirectory(at: brokenDir, withIntermediateDirectories: true)
+        let broken = brokenDir.appendingPathComponent("XEIJROM.DAT")
+        try makeUnifiedROM(sp: 0).write(to: broken)
+        guard UnifiedROM.candidate(in: [broken]) == broken,
+              !UnifiedROM.isUsableImage(at: broken),
+              UnifiedROM.isUsableImage(at: legacy) else {
+            fatalError("FAIL: corrupt XEIJROM.DAT is not usable")
+        }
+        print("PASS: corrupt XEIJROM.DAT is picked by name but not usable")
     }
 }
