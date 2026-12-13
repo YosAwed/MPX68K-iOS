@@ -1,0 +1,103 @@
+name: PR 33 isolated iOS Simulator validation
+on:
+  push:
+    branches: ['validation/ios-duo-33-d62ff1f']
+permissions:
+  contents: read
+jobs:
+  simulator:
+    if: github.event.created == true && github.repository == 'YosAwed/MPX68K-iOS'
+    runs-on: xcode-27
+    timeout-minutes: 35
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_27.1.app/Contents/Developer
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: d62ff1f725d57cd914619db0f6e6cc08cd5e6343
+          persist-credentials: false
+      - name: Test ROM loading on an isolated iPhone Duo with iOS 27.1
+        shell: bash
+        run: |
+          #!/bin/bash
+          # Run only from a clean MPX68K-iOS checkout at the PR head.
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "d62ff1f725d57cd914619db0f6e6cc08cd5e6343"
+          export DEVELOPER_DIR="${DEVELOPER_DIR:-/Applications/Xcode_27.1.app/Contents/Developer}"
+          xcodebuild -version
+          xcrun swiftc --version
+          test "$(xcrun --sdk iphonesimulator --show-sdk-version)" = 27.1
+          runtime=com.apple.CoreSimulator.SimRuntime.iOS-27-1
+          xcrun simctl list runtimes | grep -F "$runtime"
+          xcrun simctl list devicetypes | grep -F 'iPhone Duo'
+          sh tests/xeijrom/run-host-tests.sh
+          work=$(mktemp -d "${TMPDIR:-/tmp}/mpx-sim-33.XXXXXX")
+          device=''
+          cleanup() {
+              if [ -n "$device" ]; then
+                  xcrun simctl shutdown "$device" >/dev/null 2>&1 || true
+                  xcrun simctl delete "$device" || true
+              fi
+              rm -rf "$work"
+          }
+          trap cleanup EXIT
+          xcodebuild -project 'MPX68K iOS.xcodeproj' -scheme 'MPX68K iOS' \
+              -configuration Debug -destination 'generic/platform=iOS Simulator' \
+              -derivedDataPath "$work/build" -quiet ARCHS=arm64 ONLY_ACTIVE_ARCH=YES \
+              CODE_SIGNING_ALLOWED=NO build
+          app="$work/build/Build/Products/Debug-iphonesimulator/MPX68K.app"
+          test "$(/usr/libexec/PlistBuddy -c 'Print :DTSDKName' "$app/Info.plist")" = iphonesimulator27.1
+          bundle=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$app/Info.plist")
+          test "$bundle" = NANKIN.MPX68K-iOS
+          device=$(xcrun simctl create "MPX68K-PR33-$$" "com.apple.CoreSimulator.SimDeviceType.iPhone-Duo" "$runtime")
+          xcrun simctl boot "$device"
+          xcrun simctl bootstatus "$device" -b
+          for mode in IPLROM XEIJROM legacy split; do
+              xcrun simctl install "$device" "$app"
+              data=$(xcrun simctl get_app_container "$device" "$bundle" data)
+              python3 - "$data" "$mode" <<'PY'
+          from pathlib import Path
+          import struct, sys
+          docs = Path(sys.argv[1]) / "Documents"
+          main, old = docs / "MPX68K", docs / "X68000"
+          main.mkdir(parents=True, exist_ok=True)
+          old.mkdir(parents=True, exist_ok=True)
+          # Synthetic fixture: 68000 SP/PC, BRA.S self and a tagged extension area.
+          rom = bytearray(1 << 20)
+          struct.pack_into(">II", rom, 0xf0000, 0x2000, 0xff0038)
+          rom[0xf0038:0xf003a] = bytes.fromhex("60fe")
+          rom[0xc0024:0xc002a] = b"SCSIIN"
+          rom[0xc2000:0xc2004] = b"TEST"
+          rom[0] = 0x33
+          mode = sys.argv[2]
+          if mode in ("IPLROM", "XEIJROM"):
+              (main / (mode + ".DAT")).write_bytes(rom)
+              # A stale legacy pair must not override the full image in MPX68K.
+              (old / "IPLROM.DAT").write_bytes(rom[0xe0000:])
+              (old / "XEIJROM.DAT").write_bytes(bytes(len(rom)))
+          elif mode == "legacy":
+              (old / "XEIJROM.DAT").write_bytes(rom)
+          else:
+              (main / "IPLROM.DAT").write_bytes(rom[0xe0000:])
+              (main / "CGROM.DAT").write_bytes(rom[:0xc0000])
+          PY
+              log="$work/$mode.log"
+              SIMCTL_CHILD_NSUnbufferedIO=YES xcrun simctl launch --console-pty "$device" "$bundle" >"$log" 2>&1 &
+              monitor=$!
+              for n in {1..45}; do
+                  if grep -Fq 'WinX68k_Reset called:' "$log"; then break; fi
+                  kill -0 "$monitor" 2>/dev/null || break
+                  sleep 1
+              done
+              if ! grep -F 'WinX68k_Reset called:' "$log"; then
+                  echo "No post-ROM reset marker for $mode"
+                  tail -n 30 "$log"
+                  exit 1
+              fi
+              sleep 2
+              kill -0 "$monitor"
+              xcrun simctl terminate "$device" "$bundle"
+              wait "$monitor" || true
+              xcrun simctl uninstall "$device" "$bundle"
+              echo "PASS simulator: $mode reached emulator reset and stayed running"
+          done
