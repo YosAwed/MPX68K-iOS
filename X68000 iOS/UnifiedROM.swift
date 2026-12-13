@@ -69,6 +69,13 @@ enum UnifiedROM {
         return nil
     }
 
+    /// True when `url` holds a complete image that `read` can split.
+    /// Name and size alone are not enough: a corrupt XEIJROM.DAT must not
+    /// shadow a working split IPLROM.DAT/CGROM.DAT pair.
+    static func isUsableImage(at url: URL) -> Bool {
+        (try? read(url)) != nil
+    }
+
     /// Check the size before allocating, and validate the same bytes we import.
     static func read(_ url: URL) throws -> (data: Data, image: SplitImage) {
         let length = try url.resourceValues(forKeys: [.fileSizeKey]).fileSize ?? 0
