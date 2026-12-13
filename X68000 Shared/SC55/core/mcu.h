@@ -1,4 +1,5 @@
 // Modified for MPX68K, 2026-09-07: remove SDL dependency.
+// 2026-12-13: use pending interrupt and trap masks.
 /*
  * Copyright (C) 2021, 2024 nukeykt
  *
@@ -167,8 +168,8 @@ struct mcu_t {
     uint8_t sleep;
     uint8_t ex_ignore;
     int32_t exception_pending;
-    uint8_t interrupt_pending[INTERRUPT_SOURCE_MAX];
-    uint8_t trapa_pending[16];
+    uint32_t interrupt_pending;
+    uint16_t trapa_pending;
     uint64_t cycles;
 };
 

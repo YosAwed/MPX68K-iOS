@@ -74,7 +74,7 @@ class MIDIController {
 
     private var configurationGeneration = 0
 
-    /// How long OPM/ADPCM audio generated now takes to be heard (set by GameScene).
+    /// OPM/ADPCM queue time before the shared output device (set by GameScene).
     /// Internal modules are delayed by this minus their own latency, so they sound
     /// together with FM/ADPCM; the manual MIDI output delay then only applies to
     /// external MIDI (and to internal modules while FM latency is unknown).
@@ -559,28 +559,61 @@ class MIDIController {
             }
             handleIncomingByte(buffer[i])
         }
+        // The SC-55 still clocks each byte through its UART. Feed long dumps
+        // as they arrive instead of waiting for F7 and replaying the entire dump.
+        if inSysEx && usesInternalSC55 { flushSysExBytes() }
         currentByteOffset = 0
     }
+
+    private func flushSysExBytes() {
+        guard !sysExBuffer.isEmpty else { return }
+        sendEvent(sysExBuffer)
+        sysExBuffer = []
+    }
+
     /// Time offset of the byte being parsed; a message takes the offset of its last byte.
     private var currentByteOffset: TimeInterval = 0
 
     private func handleIncomingByte(_ byte: UInt8) {
         if inSysEx {
-            if byte >= 0xF8 { // realtime can interleave with SysEx
+            if byte >= 0xF8 {
+                // Preserve wire order for the UART. Other destinations receive
+                // realtime separately so it never enters the SysEx checksum.
+                if usesInternalSC55 { flushSysExBytes() }
                 sendEvent([byte])
                 return
             }
-            sysExBuffer.append(byte)
-            if byte == 0xF7 {
-                sendEvent(sysExBuffer)
-                sysExBuffer.removeAll(keepingCapacity: true)
-                inSysEx = false
+            // Only the UART flushes fragments. An empty MT-32 buffer here
+            // means that the current dump exceeded the queue limit.
+            if usesInternalMT32 && sysExBuffer.isEmpty && (byte < 0x80 || byte == 0xF7) {
+                if byte == 0xF7 { inSysEx = false }
+                return
             }
-            return
+            if byte < 0x80 {
+                // Reserve the last byte for F7. A malformed dump must not
+                // exhaust memory or stop the module when the queue rejects it.
+                if usesInternalMT32 && sysExBuffer.count >= SC55MIDIEventQueue.byteLimit - 1 {
+                    sysExBuffer = []
+                    warningLog("MT-32 SysEx exceeds the MIDI queue limit, message discarded", category: .audio)
+                    return
+                }
+                sysExBuffer.append(byte)
+                return
+            }
+            inSysEx = false
+            if byte == 0xF7 {
+                sysExBuffer.append(byte)
+                flushSysExBytes()
+                return
+            }
+            // A new non-realtime status aborts an unterminated SysEx. Process
+            // it normally so a missing F7 cannot swallow the rest of the song.
+            sysExBuffer.removeAll(keepingCapacity: true)
         }
 
         if byte >= 0x80 {
             if byte == 0xF0 {
+                runningStatus = nil
                 inSysEx = true
                 sysExBuffer.removeAll(keepingCapacity: true)
                 sysExBuffer.append(byte)

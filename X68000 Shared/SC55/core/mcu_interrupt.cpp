@@ -14,6 +14,7 @@
  * GNU General Public License for more details.
  *
  */
+// MPX68K, 2026-12-13: track pending sources as bit masks.
 #include <stdio.h>
 #include "mcu.h"
 #include "mcu_interrupt.h"
@@ -34,7 +35,10 @@ void MCU_Interrupt_Start(int32_t mask)
 
 void MCU_Interrupt_SetRequest(uint32_t interrupt, uint32_t value)
 {
-    mcu.interrupt_pending[interrupt] = value;
+    static_assert(INTERRUPT_SOURCE_MAX <= 32, "Interrupt mask too small");
+    const uint32_t bit = 1u << interrupt;
+    if (value) mcu.interrupt_pending |= bit;
+    else mcu.interrupt_pending &= ~bit;
 }
 
 void MCU_Interrupt_Exception(uint32_t exception)
@@ -50,7 +54,7 @@ void MCU_Interrupt_Exception(uint32_t exception)
 
 void MCU_Interrupt_TRAPA(uint32_t vector)
 {
-    mcu.trapa_pending[vector] = 1;
+    mcu.trapa_pending |= 1u << vector;
 }
 
 void MCU_Interrupt_StartVector(uint32_t vector, int32_t mask)
@@ -80,15 +84,13 @@ void MCU_Interrupt_Handle(void)
         return;
     }
 #endif
-    uint32_t i;
-    for (i = 0; i < 16; i++)
+    // Lower bit numbers have priority, just as in the original linear scans.
+    if (mcu.trapa_pending)
     {
-        if (mcu.trapa_pending[i])
-        {
-            mcu.trapa_pending[i] = 0;
-            MCU_Interrupt_StartVector(VECTOR_TRAPA_0 + i, -1);
-            return;
-        }
+        const unsigned i = __builtin_ctz(mcu.trapa_pending);
+        mcu.trapa_pending &= mcu.trapa_pending - 1;
+        MCU_Interrupt_StartVector(VECTOR_TRAPA_0 + i, -1);
+        return;
     }
     if (mcu.exception_pending >= 0)
     {
@@ -108,19 +110,18 @@ void MCU_Interrupt_Handle(void)
         mcu.exception_pending = -1;
         return;
     }
-    if (mcu.interrupt_pending[INTERRUPT_SOURCE_NMI])
+    if (mcu.interrupt_pending & (1u << INTERRUPT_SOURCE_NMI))
     {
-        // mcu.interrupt_pending[INTERRUPT_SOURCE_NMI] = 0;
         MCU_Interrupt_StartVector(VECTOR_NMI, 7);
         return;
     }
     uint32_t mask = (mcu.sr >> 8) & 7;
-    for (i = INTERRUPT_SOURCE_NMI + 1; i < INTERRUPT_SOURCE_MAX; i++)
+    // Scan a copy. Level-triggered requests stay asserted until acknowledged.
+    for (uint32_t pending = mcu.interrupt_pending; pending; pending &= pending - 1)
     {
+        const unsigned i = __builtin_ctz(pending);
         int32_t vector = -1;
         int32_t level = 0;
-        if (!mcu.interrupt_pending[i])
-            continue;
         switch (i)
         {
             case INTERRUPT_SOURCE_IRQ0:
@@ -201,7 +202,6 @@ void MCU_Interrupt_Handle(void)
 
         if ((int32_t)mask < level)
         {
-            // mcu.interrupt_pending[INTERRUPT_SOURCE_NMI] = 0;
             MCU_Interrupt_StartVector(vector, level);
             return;
         }
