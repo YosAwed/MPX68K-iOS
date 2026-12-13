@@ -272,18 +272,16 @@ class AudioStream {
         debugLog("RemoteIO AudioUnit initialized at \(samplingrate) Hz", category: .audio)
     }
 
-    /// Seconds until OPM/ADPCM audio the emulation generates now is played: the core's
-    /// ring-buffer backlog plus the hardware I/O buffer and output latency.
+    /// OPM/ADPCM software backlog for internal MIDI synchronization. RemoteIO and
+    /// the synth's AVAudioEngine share the device I/O buffer and output latency.
     /// nil while the unit is not running. Callable from any thread.
     func pendingOutputSeconds() -> TimeInterval? {
         stateLock.lock()
         let running = isRunning
         stateLock.unlock()
         guard running, samplingrate > 0 else { return nil }
-        let session = AVAudioSession.sharedInstance()
-        let hwLatency = max(0.0, session.outputLatency) + max(0.0, session.ioBufferDuration)
         let backlog = max(0, Int64(X68000_GetAudioBacklogFrames()))
-        return hwLatency + Double(backlog) / Double(samplingrate)
+        return Double(backlog) / Double(samplingrate)
     }
 
     func tapRenderedAudio(_ audioData: UnsafeMutableRawPointer?, frameCount: Int) {

@@ -85,7 +85,23 @@ int main(int argc, char **argv)
             firstNote = note.acRMS;
         }
         std::puts("SC-55 real-ROM note-on/off and reset checks passed");
+        // GS DT1 part 1 tone number. A realtime clock may interrupt the wire
+        // stream without affecting the Roland checksum or ending the SysEx.
+        auto send = [](std::initializer_list<uint8_t> bytes) {
+            if (!X68SC55_Send(bytes.begin(), bytes.size())) throw std::runtime_error("SysEx rejected");
+            render(20);
+        };
+        send({0xF0, 0x41, 0x10, 0x42, 0x12, 0x40});
+        if (lcdText().find("Piano 1") == std::string::npos) throw std::runtime_error("partial DT1 applied");
+        send({0xF8, 0x11, 0x00, 0x00, 0x28, 0x07, 0xF7});
+        if (lcdText().find("Violin") == std::string::npos) throw std::runtime_error("split DT1 tone change failed");
+        send({0xF0, 0x41, 0x10, 0x42, 0x12, 0x40, 0, 0x7F, 0, 0x41, 0xF7});
+        if (lcdText().find("Piano 1") == std::string::npos) throw std::runtime_error("GS reset failed");
+        send({0xF0, 0x41, 0x10, 0x45, 0x12, 0x10, 0, 0, 'M', 'P', 'X', '6', '8', 'K', 0x42, 0xF7});
+        if (lcdText().find("MPX68K") == std::string::npos) throw std::runtime_error("display SysEx failed");
+        std::puts("SC-55 split SysEx, realtime clock, GS reset and display checks passed");
         // Exercise the module at its original 28-voice polyphony, not only a solo note.
+        renderMilliseconds.clear();
         for (uint8_t note = 48; note < 76; ++note) {
             const uint8_t on[] = {0x90, note, 100};
             if (!X68SC55_Send(on, sizeof(on))) throw std::runtime_error("polyphony input rejected");

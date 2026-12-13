@@ -26,6 +26,11 @@ Local changes dated 2026-09-07:
 - `core/mcu.h`: replace SDL atomic button type with a worker-owned integer.
 - `core/submcu.cpp`: remove an unused SDL audio include.
 - `core/mcu_timer.h`: expose the existing timer reset function.
+- 2026-12-13 changes to `mcu.h`, `mcu.cpp` and `mcu_interrupt.cpp` use pending
+  masks for traps and interrupts and skip PCM dispatch until its next cycle.
+  `mcu_timer.cpp` advances counters on register access, compare and overflow.
+  `pcm.cpp` skips waveform generation for disabled slots while maintaining the
+  filter envelope, effect returns and accumulator order.
 - Other upstream files are unchanged.
 
 The bridge is single-instance and not internally thread-safe: all calls must be
@@ -63,7 +68,11 @@ audio worker, rather than a second wait for a SpriteKit frame. Three reusable
 512-frame buffers replace the former 1024-frame buffers: queued audio is 24 ms
 instead of 48 ms. Each event is delivered between partial renders at the frame of
 its deadline (2026-09-26; previously all due events went at the buffer start).
-Configured MIDI output delay is retained for FM/ADPCM synchronization. The source
-X68000 emulator still hands off MIDI once per emulated frame.
+The X68000 hands off MIDI once per emulated frame. On iOS the host forwards SysEx
+fragments to the UART each frame in wire order, including realtime messages.
+Each fragment is timed by its last byte. macOS keeps SysEx intact until F7.
+The UART drains during the transfer. A rejected chunk remains queued for the
+next audio buffer. See `ARCHITECTURE.md` for FM/ADPCM synchronization.
 Host tests cover deadline ordering, long SysEx backpressure and cancellation.
-The optional real-ROM test also measures 512-frame rendering with a 28-note load.
+The optional real-ROM test checks split tone selection, GS reset and display
+SysEx. It measures 512-frame rendering with a 28-note load, excluding warmup.

@@ -14,12 +14,16 @@
  * GNU General Public License for more details.
  *
  */
+#include <algorithm>
 #include <stdint.h>
 #include <string.h>
 #include "mcu.h"
 #include "mcu_timer.h"
 
-uint64_t timer_cycles;
+// MPX68K, 2026-12-13: defer counter updates until a register access or
+// the next compare/overflow. All three times are in MCU cycles.
+static uint64_t lastCycle, currentCycle, nextEvent;
+static void syncTimers();
 uint8_t timer_tempreg;
 
 frt_t frt[3];
@@ -40,7 +44,7 @@ enum {
 
 void TIMER_Reset(void)
 {
-    timer_cycles = 0;
+    lastCycle = currentCycle = nextEvent = 0;
     timer_tempreg = 0;
     memset(frt, 0, sizeof(frt));
     memset(&timer, 0, sizeof(timer));
@@ -48,6 +52,8 @@ void TIMER_Reset(void)
 
 void TIMER_Write(uint32_t address, uint8_t data)
 {
+    syncTimers();
+    nextEvent = 0;
     uint32_t t = (address >> 4) - 1;
     if (t > 2)
         return;
@@ -103,6 +109,7 @@ void TIMER_Write(uint32_t address, uint8_t data)
 
 uint8_t TIMER_Read(uint32_t address)
 {
+    syncTimers();
     uint32_t t = (address >> 4) - 1;
     if (t > 2)
         return 0xff;
@@ -142,6 +149,8 @@ uint8_t TIMER_Read(uint32_t address)
 
 void TIMER2_Write(uint32_t address, uint8_t data)
 {
+    syncTimers();
+    nextEvent = 0;
     switch (address)
     {
     case DEV_TMR_TCR:
@@ -182,6 +191,7 @@ void TIMER2_Write(uint32_t address, uint8_t data)
 }
 uint8_t TIMER_Read2(uint32_t address)
 {
+    syncTimers();
     switch (address)
     {
     case DEV_TMR_TCR:
@@ -202,134 +212,75 @@ uint8_t TIMER_Read2(uint32_t address)
     return 0xff;
 }
 
+// Advance a prescaled counter over [lastCycle, endCycle). A compare tests the
+// old value, then the counter clears or increments. Jump over runs of plain
+// increments and return the first cycle where another flag could be set.
+template<typename Counter>
+static uint64_t advanceCounter(uint64_t endCycle, unsigned shift, Counter &counter,
+                               Counter compareA, Counter compareB, bool clearA, bool clearB,
+                               uint8_t &status, uint8_t control, uint8_t overflowBit, unsigned irqA)
+{
+    const uint64_t mask = (1ull << shift) - 1;
+    uint64_t tick = (lastCycle + mask) >> shift;
+    const uint64_t endTick = (endCycle + mask) >> shift;
+    const bool advanced = tick < endTick;
+    const unsigned maxValue = Counter(-1);
+    for (;;)
+    {
+        unsigned match = maxValue;
+        if (compareA >= counter) match = compareA;
+        if (compareB >= counter && compareB < match) match = compareB;
+        const uint64_t matchTick = tick + (match - counter);
+        if (matchTick >= endTick)
+        {
+            counter += endTick - tick;
+            // Both timers order their vectors A, B, overflow, and their
+            // status bits overflow, A, B (starting at bit 4 or bit 5).
+            const unsigned requests = status & control & (overflowBit * 7);
+            // Enabling an already latched flag takes effect on the next tick.
+            if (requests && !advanced) return tick << shift;
+            if (requests & overflowBit) MCU_Interrupt_SetRequest(irqA + 2, 1);
+            if (requests & (overflowBit << 1)) MCU_Interrupt_SetRequest(irqA, 1);
+            if (requests & (overflowBit << 2)) MCU_Interrupt_SetRequest(irqA + 1, 1);
+            return matchTick << shift;
+        }
+        tick = matchTick + 1;
+        if (match == compareA) status |= overflowBit << 1;
+        if (match == compareB) status |= overflowBit << 2;
+        const bool clear = (clearA && match == compareA) || (clearB && match == compareB);
+        if (!clear && match == maxValue) status |= overflowBit;
+        counter = clear ? 0 : match + 1;
+    }
+}
+
+static void syncTimers()
+{
+    if (lastCycle == currentCycle) return;
+    // The timer clock runs at half the MCU clock. Include that factor
+    // in each prescaler shift (zero denotes a stopped 8-bit timer).
+    const unsigned external = mcu_mk1 ? 3 : 2;
+    const unsigned frtShifts[] = {3, 4, 6, external};
+    const unsigned timerShifts[] = {0, 4, 7, 11, 0, external, external, external};
+    nextEvent = UINT64_MAX;
+    for (unsigned i = 0; i < 3; ++i)
+    {
+        frt_t &t = frt[i];
+        const uint64_t next = advanceCounter(currentCycle, frtShifts[t.tcr & 3],
+            t.frc, t.ocra, t.ocrb, t.tcsr & 1, false, t.tcsr, t.tcr, 0x10, INTERRUPT_SOURCE_FRT0_OCIA + i * 4);
+        nextEvent = std::min(nextEvent, next);
+    }
+    const unsigned shift = timerShifts[timer.tcr & 7];
+    if (shift)
+    {
+        const uint64_t next = advanceCounter(currentCycle, shift, timer.tcnt, timer.tcora, timer.tcorb,
+            (timer.tcr & 24) == 8, (timer.tcr & 24) == 16, timer.tcsr, timer.tcr, 0x20, INTERRUPT_SOURCE_TIMER_CMIA);
+        nextEvent = std::min(nextEvent, next);
+    }
+    lastCycle = currentCycle;
+}
+
 void TIMER_Clock(uint64_t cycles)
 {
-    uint32_t i;
-    while (timer_cycles*2 < cycles) // FIXME
-    {
-        for (i = 0; i < 3; i++)
-        {
-            frt_t *timer = &frt[i];
-            uint32_t offset = 0x10 * i;
-
-            switch (timer->tcr & 3)
-            {
-            case 0: // o / 4
-                if (timer_cycles & 3)
-                    continue;
-                break;
-            case 1: // o / 8
-                if (timer_cycles & 7)
-                    continue;
-                break;
-            case 2: // o / 32
-                if (timer_cycles & 31)
-                    continue;
-                break;
-            case 3: // ext (o / 2)
-                if (mcu_mk1)
-                {
-                    if (timer_cycles & 3)
-                        continue;
-                }
-                else
-                {
-                    if (timer_cycles & 1)
-                        continue;
-                }
-                break;
-            }
-
-            uint32_t value = timer->frc;
-            uint32_t matcha = value == timer->ocra;
-            uint32_t matchb = value == timer->ocrb;
-            if ((timer->tcsr & 1) != 0 && matcha) // CCLRA
-                value = 0;
-            else
-                value++;
-            uint32_t of = (value >> 16) & 1;
-            value &= 0xffff;
-            timer->frc = value;
-
-            // flags
-            if (of)
-                timer->tcsr |= 0x10;
-            if (matcha)
-                timer->tcsr |= 0x20;
-            if (matchb)
-                timer->tcsr |= 0x40;
-            if ((timer->tcr & 0x10) != 0 && (timer->tcsr & 0x10) != 0)
-                MCU_Interrupt_SetRequest(INTERRUPT_SOURCE_FRT0_FOVI + i * 4, 1);
-            if ((timer->tcr & 0x20) != 0 && (timer->tcsr & 0x20) != 0)
-                MCU_Interrupt_SetRequest(INTERRUPT_SOURCE_FRT0_OCIA + i * 4, 1);
-            if ((timer->tcr & 0x40) != 0 && (timer->tcsr & 0x40) != 0)
-                MCU_Interrupt_SetRequest(INTERRUPT_SOURCE_FRT0_OCIB + i * 4, 1);
-        }
-
-        int32_t timer_step = 0;
-
-        switch (timer.tcr & 7)
-        {
-        case 0:
-        case 4:
-            break;
-        case 1: // o / 8
-            if ((timer_cycles & 7) == 0)
-                timer_step = 1;
-            break;
-        case 2: // o / 64
-            if ((timer_cycles & 63) == 0)
-                timer_step = 1;
-            break;
-        case 3: // o / 1024
-            if ((timer_cycles & 1023) == 0)
-                timer_step = 1;
-            break;
-        case 5:
-        case 6:
-        case 7: // ext (o / 2)
-            if (mcu_mk1)
-            {
-                if ((timer_cycles & 3) == 0)
-                    timer_step = 1;
-            }
-            else
-            {
-                if ((timer_cycles & 1) == 0)
-                    timer_step = 1;
-            }
-            break;
-        }
-        if (timer_step)
-        {
-            uint32_t value = timer.tcnt;
-            uint32_t matcha = value == timer.tcora;
-            uint32_t matchb = value == timer.tcorb;
-            if ((timer.tcr & 24) == 8 && matcha)
-                value = 0;
-            else if ((timer.tcr & 24) == 16 && matchb)
-                value = 0;
-            else
-                value++;
-            uint32_t of = (value >> 8) & 1;
-            value &= 0xff;
-            timer.tcnt = value;
-
-            // flags
-            if (of)
-                timer.tcsr |= 0x20;
-            if (matcha)
-                timer.tcsr |= 0x40;
-            if (matchb)
-                timer.tcsr |= 0x80;
-            if ((timer.tcr & 0x20) != 0 && (timer.tcsr & 0x20) != 0)
-                MCU_Interrupt_SetRequest(INTERRUPT_SOURCE_TIMER_OVI, 1);
-            if ((timer.tcr & 0x40) != 0 && (timer.tcsr & 0x40) != 0)
-                MCU_Interrupt_SetRequest(INTERRUPT_SOURCE_TIMER_CMIA, 1);
-            if ((timer.tcr & 0x80) != 0 && (timer.tcsr & 0x80) != 0)
-                MCU_Interrupt_SetRequest(INTERRUPT_SOURCE_TIMER_CMIB, 1);
-        }
-
-        timer_cycles++;
-    }
+    currentCycle = cycles;
+    if (cycles > nextEvent) syncTimers();
 }
