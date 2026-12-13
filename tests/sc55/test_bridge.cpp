@@ -1,12 +1,59 @@
 // Synthetic firmware only: no Roland ROM files are needed or included.
 #include "../../X68000 Shared/SC55/SC55Bridge.h"
 #include "../../X68000 Shared/SC55/core/lcd.h"
+#include "../../X68000 Shared/SC55/core/mcu.h"
+#include "../../X68000 Shared/SC55/core/mcu_timer.h"
 #include <array>
 #include <cassert>
 #include <cmath>
 #include <cstdio>
 #include <cstring>
 #include <vector>
+
+static void checkTimers()
+{
+    // FRT1 increments at MCU cycles 0, 8, 16... Compare the old value,
+    // clear on match A, and latch simultaneous A and B requests.
+    TIMER_Write(DEV_FRT1_OCRAH, 0);
+    TIMER_Write(DEV_FRT1_OCRAL, 2);
+    TIMER_Write(DEV_FRT1_TCR + 6, 0);
+    TIMER_Write(DEV_FRT1_TCR + 7, 2);
+    TIMER_Write(DEV_FRT1_TCSR, 1);
+    TIMER_Write(DEV_FRT1_TCR, 0x60);
+    const uint32_t requests = (1u << INTERRUPT_SOURCE_FRT0_OCIA) | (1u << INTERRUPT_SOURCE_FRT0_OCIB);
+    TIMER_Clock(16);
+    assert(!(mcu.interrupt_pending & requests));
+    assert(TIMER_Read(DEV_FRT1_FRCH) == 0 && TIMER_Read(DEV_FRT1_FRCL) == 2);
+    TIMER_Clock(17);
+    assert((mcu.interrupt_pending & requests) == requests);
+    assert(TIMER_Read(DEV_FRT1_TCSR) == 0x61);
+    TIMER_Write(DEV_FRT1_TCSR, 1);
+    assert(!(mcu.interrupt_pending & requests));
+    TIMER_Clock(40);
+    assert(!(mcu.interrupt_pending & requests));
+    TIMER_Clock(41);
+    assert((mcu.interrupt_pending & requests) == requests);
+
+    // Enable an interrupt after overflow. No request until the next
+    // prescaled tick, even with a read or write between the two ticks.
+    X68SC55_Reset();
+    TIMER2_Write(DEV_TMR_TCNT, 0xFF);
+    TIMER2_Write(DEV_TMR_TCR, 1);
+    TIMER_Clock(1);
+    assert(TIMER_Read2(DEV_TMR_TCNT) == 0);
+    assert(TIMER_Read2(DEV_TMR_TCSR) & 0x20);
+    TIMER2_Write(DEV_TMR_TCR, 0x21);
+    TIMER_Clock(16);
+    assert(!(mcu.interrupt_pending & (1u << INTERRUPT_SOURCE_TIMER_OVI)));
+    TIMER_Clock(17);
+    assert(mcu.interrupt_pending & (1u << INTERRUPT_SOURCE_TIMER_OVI));
+    TIMER2_Write(DEV_TMR_TCSR, 0);
+    assert(!(mcu.interrupt_pending & (1u << INTERRUPT_SOURCE_TIMER_OVI)));
+    TIMER_Clock(16 * 1000);
+    assert(TIMER_Read2(DEV_TMR_TCNT) == uint8_t(999));
+    X68SC55_Reset();
+    assert(mcu.interrupt_pending == 0);
+}
 
 // The LCD as the firmware leaves it: written through the controller, visible to the
 // host only after the next render, cleared by a reset.
@@ -66,6 +113,7 @@ int main()
     assert(!load(0x7fff, wave.size()));
     assert(!load(rom1.size(), 0xfffff));
     assert(load(rom1.size(), wave.size()));
+    checkTimers();
     checkLCD();
     assert(X68SC55_Render(left.data(), right.data(), left.size()));
     first = left;

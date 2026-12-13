@@ -3,6 +3,7 @@
 
 #include "MT32Bridge.h"
 
+#include <algorithm>
 #include <cstdarg>
 #include <cstring>
 #include <mutex>
@@ -76,7 +77,7 @@ struct Instance {
     QuietReportHandler report;
     Synth *synth = nullptr;
     DefaultMidiStreamParser *parser = nullptr;
-    std::vector<float> interleaved;
+    Bit16s interleaved[MAX_SAMPLES_PER_RUN * 2];
 
     void closeSynth() {
         publishedDisplay.publish(nullptr);
@@ -93,6 +94,7 @@ struct Instance {
         closeSynth();
         if (controlImage == nullptr || pcmImage == nullptr) return false;
         synth = new Synth(&report);
+        synth->selectRendererType(RendererType_BIT16S);
         if (!synth->open(*controlImage, *pcmImage, AnalogOutputMode_ACCURATE)) {
             delete synth;
             synth = nullptr;
@@ -208,12 +210,18 @@ extern "C" bool X68MT32_Send(const uint8_t *bytes, size_t count) {
 
 extern "C" bool X68MT32_Render(float *left, float *right, size_t frames) {
     if (instance.synth == nullptr || left == nullptr || right == nullptr) return false;
-    if (instance.interleaved.size() < frames * 2) instance.interleaved.resize(frames * 2);
-    float *buffer = instance.interleaved.data();
-    instance.synth->render(buffer, static_cast<Bit32u>(frames));
-    for (size_t i = 0; i < frames; i++) {
-        left[i] = buffer[i * 2];
-        right[i] = buffer[i * 2 + 1];
+    // Use the integer renderer directly. Convert and split stereo in one pass,
+    // matching Munt's own block boundaries even for long host renders.
+    while (frames > 0) {
+        const auto count = static_cast<Bit32u>(std::min<size_t>(frames, MAX_SAMPLES_PER_RUN));
+        instance.synth->render(instance.interleaved, count);
+        for (size_t i = 0; i < count; ++i) {
+            left[i] = Synth::convertSample(instance.interleaved[i * 2]);
+            right[i] = Synth::convertSample(instance.interleaved[i * 2 + 1]);
+        }
+        left += count;
+        right += count;
+        frames -= count;
     }
     publishedDisplay.publish(instance.synth);
     return true;

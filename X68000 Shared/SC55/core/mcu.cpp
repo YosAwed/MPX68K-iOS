@@ -1,5 +1,6 @@
 // Modified for MPX68K, 2026-09-07: headless, serialized host API; no SDL or ROM file I/O.
 // 2026-10-26: LCD controller state from upstream lcd.cpp, published for the host UI.
+// 2026-12-13: skip idle interrupt and PCM dispatch.
 /*
  * Copyright (C) 2021, 2024 nukeykt
  *
@@ -1318,11 +1319,12 @@ extern "C" bool X68SC55_Render(float *left, float *right, size_t frames)
     for (size_t i = 0; i < frames; ++i) {
         while (hostRead == hostWrite) {
             if (budget-- == 0) return false;
-            if (!mcu.ex_ignore) MCU_Interrupt_Handle();
-            else mcu.ex_ignore = 0;
+            if (mcu.ex_ignore) mcu.ex_ignore = 0;
+            else if (mcu.interrupt_pending || mcu.trapa_pending || mcu.exception_pending >= 0)
+                MCU_Interrupt_Handle();
             if (!mcu.sleep) MCU_ReadInstruction();
             mcu.cycles += 12;
-            PCM_Update(mcu.cycles);
+            if (pcm.cycles < mcu.cycles) PCM_Update(mcu.cycles);
             TIMER_Clock(mcu.cycles);
             MCU_UpdateUART_RX();
             MCU_UpdateUART_TX();

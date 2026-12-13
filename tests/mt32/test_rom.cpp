@@ -120,10 +120,12 @@ int main(int argc, char **argv)
         }
         // Running status and a SysEx split across Send calls (MT-32 display message).
         const uint8_t sysex1[] = {0xF0, 0x41, 0x10, 0x16, 0x12, 0x20, 0x00, 0x00};
-        const uint8_t sysex2[] = {'M', 'P', 'X', '6', '8', 'K', 0x32, 0xF7}; // + Roland checksum
+        const uint8_t sysex2[] = {'M', 'P', 0xF8, 'X', '6', '8', 'K', 0x32, 0xF7}; // realtime clock outside checksum
         const uint8_t chord[] = {0x92, 48, 100, 55, 100, 64, 100};
-        if (!X68MT32_Send(sysex1, sizeof sysex1) || !X68MT32_Send(sysex2, sizeof sysex2))
-            throw std::runtime_error("stream input rejected");
+        if (!X68MT32_Send(sysex1, sizeof sysex1)) throw std::runtime_error("stream input rejected");
+        render(1);
+        if (display().compare(0, 6, "MPX68K") == 0) throw std::runtime_error("incomplete SysEx applied");
+        if (!X68MT32_Send(sysex2, sizeof sysex2)) throw std::runtime_error("stream input rejected");
         render(1);
         const std::string message = display();
         std::printf("LCD after SysEx: [%s]\n", message.c_str());
@@ -160,7 +162,25 @@ int main(int argc, char **argv)
             render(200);
         }
 
+        // DT1 master volume = 0, followed by a device reset via MIDI. The
+        // same note must become audible again without reopening the bridge.
+        if (!X68MT32_Reset()) throw std::runtime_error("reset failed");
+        const uint8_t mute[] = {0xF0, 0x41, 0x10, 0x16, 0x12, 0x10, 0, 0x16, 0, 0x5A, 0xF7};
+        const uint8_t reset[] = {0xF0, 0x41, 0x10, 0x16, 0x12, 0x7F, 0, 0, 1, 0xF7};
+        const uint8_t note[] = {0x91, 60, 100};
+        if (!X68MT32_Send(mute, sizeof mute) || !X68MT32_Send(note, sizeof note))
+            throw std::runtime_error("mute input rejected");
+        const auto muted = render(47);
+        if (!X68MT32_Send(reset, sizeof reset)) throw std::runtime_error("reset SysEx rejected");
+        render(47);
+        if (!X68MT32_Send(note, sizeof note)) throw std::runtime_error("post-reset note rejected");
+        const auto restored = render(47);
+        if (restored.acRMS < 0.001 || restored.acRMS < muted.acRMS * 4)
+            throw std::runtime_error("master volume or device reset SysEx failed");
+        std::puts("MT-32 master volume and device reset SysEx checks passed");
+
         // Full polyphony load on all parts plus rhythm.
+        if (!X68MT32_Reset()) throw std::runtime_error("reset failed");
         renderMilliseconds.clear();
         for (uint8_t ch = 1; ch < 10; ++ch)
             for (uint8_t n = 0; n < 4; ++n) {

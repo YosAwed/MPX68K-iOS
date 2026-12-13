@@ -63,8 +63,9 @@ provenance of the third-party code vendored in this repository.
 - **Author**: Copyright (C) 2021, 2024 nukeykt and upstream contributors.
 - **License**: GPL-2.0-or-later, as stated by this pinned revision;
   full text in `X68000 Shared/SC55/LICENSE`.
-- **Modifications (2026-09-07)**: headless host API, SDL removal, bounded MIDI and
-  rendering, complete reset support. See the component README for details.
+- Local changes include the headless host API, SDL removal, bounded MIDI and
+  rendering, complete reset support, LCD state, DC filtering and the 2026-12-13
+  interrupt, timer and PCM optimizations. See the component README for details.
 - No Roland firmware, wave ROMs, artwork or standalone front-panel assets are included.
 
 ## Munt libmt32emu — internal MT-32 sound module
@@ -77,7 +78,8 @@ provenance of the third-party code vendored in this repository.
 - **License**: GNU Lesser General Public License, version 2.1 or later; full text in
   `X68000 Shared/MT32/COPYING.LESSER.txt`. It is combined here with the GPL-2.0
   application, which LGPL-2.1 permits.
-- **Modifications**: none to the library sources. Only the files needed by the C++
-  API are vendored; `config.h` is written by hand in place of the CMake-generated one.
+- The 2026-12-13 change to `LA32WaveGenerator.cpp` precomputes the integer
+  exponential interpolation table. Only files needed by the C++ API are vendored.
+  `config.h` is written by hand in place of the CMake-generated one.
   `X68000 Shared/MT32/MT32Bridge.cpp` is MPX68K's own headless adapter.
 - No Roland ROMs are included.

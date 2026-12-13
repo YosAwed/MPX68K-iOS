@@ -18,6 +18,7 @@
  *          PCM chip decap
  *
  */
+// MPX68K, 2026-12-13: skip disabled voice synthesis, retaining effect returns.
 #include <stdint.h>
 #include <string.h>
 #include <stdio.h>
@@ -1093,11 +1094,88 @@ void PCM_Update(uint64_t cycles)
         {
             uint32_t *ram1 = pcm.ram1[slot];
             uint16_t *ram2 = pcm.ram2[slot];
+            auto mixSlot = [&](int sampl, int sampr, int rc0, int rc1) {
+                int slot2 = (slot == reg_slots - 1) ? 31 : slot + 1;
+                switch (slot2)
+                {
+                    // 17, 18 - reverb
+
+                    case 17:
+                        pcm.ram1[31][1] = addclip20(pcm.ram1[31][1], rcadd[0] >> 1, rcadd[0] & 1);
+                        break;
+                    case 18:
+                        pcm.ram1[31][3] = addclip20(pcm.ram1[31][3], rcadd[1] >> 1, rcadd[1] & 1);
+                        break;
+                    case 21:
+                        pcm.ram1[31][1] = addclip20(pcm.ram1[31][1], rcadd[2] >> 1, rcadd[2] & 1);
+                        break;
+                    case 22:
+                        pcm.ram1[31][3] = addclip20(pcm.ram1[31][3], rcadd[3] >> 1, rcadd[3] & 1);
+                        break;
+                    case 23:
+                        pcm.ram1[31][1] = addclip20(pcm.ram1[31][1], rcadd[4] >> 1, rcadd[4] & 1);
+                        break;
+                    case 31:
+                        pcm.ram1[31][3] = addclip20(pcm.ram1[31][3], rcadd[5] >> 1, rcadd[5] & 1);
+                        break;
+                }
+
+                int suml = addclip20(pcm.ram1[31][1], sampl >> 6, (sampl >> 5) & 1);
+                int sumr = addclip20(pcm.ram1[31][3], sampr >> 6, (sampr >> 5) & 1);
+
+                switch (slot2)
+                {
+                    case 17:
+                        pcm.rcsum[1] = addclip20(pcm.rcsum[1], rcadd2[0] >> 1, rcadd2[0] & 1);
+                        break;
+                    case 18:
+                        pcm.rcsum[1] = addclip20(pcm.rcsum[1], rcadd2[1] >> 1, rcadd2[1] & 1);
+                        break;
+                    case 21:
+                        pcm.rcsum[0] = addclip20(pcm.rcsum[0], rcadd2[2] >> 1, rcadd2[2] & 1);
+                        break;
+                    case 22:
+                        pcm.rcsum[1] = addclip20(pcm.rcsum[1], rcadd2[3] >> 1, rcadd2[3] & 1);
+                        break;
+                    case 23:
+                        pcm.rcsum[0] = addclip20(pcm.rcsum[0], rcadd2[4] >> 1, rcadd2[4] & 1);
+                        break;
+                    case 31:
+                        pcm.rcsum[1] = addclip20(pcm.rcsum[1], rcadd2[5] >> 1, rcadd2[5] & 1);
+                        break;
+                }
+
+                pcm.rcsum[0] = addclip20(pcm.rcsum[0], rc0 >> 1, rc0 & 1);
+                pcm.rcsum[1] = addclip20(pcm.rcsum[1], rc1 >> 1, rc1 & 1);
+
+                if (slot != reg_slots - 1)
+                {
+                    pcm.ram1[31][1] = suml;
+                    pcm.ram1[31][3] = sumr;
+                }
+                else
+                {
+                    pcm.accum_l = suml;
+                    pcm.accum_r = sumr;
+                }
+            };
             int okey = (ram2[7] & 0x20) != 0;
             int key = (voice_active >> slot) & 1;
 
             int active = okey && key;
             int kon = key && !okey;
+
+            // A disabled slot contributes zero even when its old key bit is
+            // still set. Its filter envelope and the effects mixer must keep
+            // running. Preserve the first cycle and key-on initialization.
+            if (!key && pcm.nfs && slot != 31)
+            {
+                calc_tv(2, ram2[5], &ram2[11], 0, NULL);
+                mixSlot(0, 0, 0, 0);
+                ram1[1] = ram1[3] = ram1[5] = 0;
+                ram2[8] = ram2[9] = ram2[10] = 0;
+                continue;
+            }
 
             // address generator
 
@@ -1461,70 +1539,7 @@ void PCM_Update(uint64_t cycles)
             int rc0 = multi(sample3, (rc >> 8) & 255) >> 5; // reverb
             int rc1 = multi(sample3, (rc >> 0) & 255) >> 5; // chorus
             
-            // mix reverb/chorus?
-            int slot2 = (slot == reg_slots - 1) ? 31 : slot + 1;
-            switch (slot2)
-            {
-                // 17, 18 - reverb
-
-                case 17:
-                    pcm.ram1[31][1] = addclip20(pcm.ram1[31][1], rcadd[0] >> 1, rcadd[0] & 1);
-                    break;
-                case 18:
-                    pcm.ram1[31][3] = addclip20(pcm.ram1[31][3], rcadd[1] >> 1, rcadd[1] & 1);
-                    break;
-                case 21:
-                    pcm.ram1[31][1] = addclip20(pcm.ram1[31][1], rcadd[2] >> 1, rcadd[2] & 1);
-                    break;
-                case 22:
-                    pcm.ram1[31][3] = addclip20(pcm.ram1[31][3], rcadd[3] >> 1, rcadd[3] & 1);
-                    break;
-                case 23:
-                    pcm.ram1[31][1] = addclip20(pcm.ram1[31][1], rcadd[4] >> 1, rcadd[4] & 1);
-                    break;
-                case 31:
-                    pcm.ram1[31][3] = addclip20(pcm.ram1[31][3], rcadd[5] >> 1, rcadd[5] & 1);
-                    break;
-            }
-
-            int suml = addclip20(pcm.ram1[31][1], sampl >> 6, (sampl >> 5) & 1);
-            int sumr = addclip20(pcm.ram1[31][3], sampr >> 6, (sampr >> 5) & 1);
-
-            switch (slot2)
-            {
-                case 17:
-                    pcm.rcsum[1] = addclip20(pcm.rcsum[1], rcadd2[0] >> 1, rcadd2[0] & 1);
-                    break;
-                case 18:
-                    pcm.rcsum[1] = addclip20(pcm.rcsum[1], rcadd2[1] >> 1, rcadd2[1] & 1);
-                    break;
-                case 21:
-                    pcm.rcsum[0] = addclip20(pcm.rcsum[0], rcadd2[2] >> 1, rcadd2[2] & 1);
-                    break;
-                case 22:
-                    pcm.rcsum[1] = addclip20(pcm.rcsum[1], rcadd2[3] >> 1, rcadd2[3] & 1);
-                    break;
-                case 23:
-                    pcm.rcsum[0] = addclip20(pcm.rcsum[0], rcadd2[4] >> 1, rcadd2[4] & 1);
-                    break;
-                case 31:
-                    pcm.rcsum[1] = addclip20(pcm.rcsum[1], rcadd2[5] >> 1, rcadd2[5] & 1);
-                    break;
-            }
-
-            pcm.rcsum[0] = addclip20(pcm.rcsum[0], rc0 >> 1, rc0 & 1);
-            pcm.rcsum[1] = addclip20(pcm.rcsum[1], rc1 >> 1, rc1 & 1);
-
-            if (slot != reg_slots - 1)
-            {
-                pcm.ram1[31][1] = suml;
-                pcm.ram1[31][3] = sumr;
-            }
-            else
-            {
-                pcm.accum_l = suml;
-                pcm.accum_r = sumr;
-            }
+            mixSlot(sampl, sampr, rc0, rc1);
 
             if (key && pcm.nfs)
             {
