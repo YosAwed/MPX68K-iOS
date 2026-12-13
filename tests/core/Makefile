@@ -90,6 +90,8 @@ run: test_disk_d88 test_crtc_timing test_mfp_hsync test_scrbuf test_fdd_mount te
 	./test_scc_rs232c
 	./test_c68k_buserr
 	./test_sprite_decode
+	@if command -v swiftc >/dev/null 2>&1; then sh ../xeijrom/run-host-tests.sh; \
+	else echo "Skipping XEiJ image tests (swiftc not found)"; fi
 
 clean:
 	rm -f test_disk_d88 test_crtc_timing test_mfp_hsync test_scrbuf test_fdd_mount test_sram_scsi test_sram_memsize test_dc_block test_dswin_backlog test_adpcm test_sysport test_cyberstick test_scc_rs232c test_c68k_buserr test_sprite_decode _test_image.d88

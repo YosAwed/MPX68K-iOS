@@ -1372,7 +1372,7 @@ final class GameViewController: UIViewController {
         let names = missing.joined(separator: " と ")
         let alert = UIAlertController(
             title: "ROM ファイルが必要です",
-            message: "\(names) を選択してください。取り込んだファイルは「このiPhone内」→「MPX68K for iOS」→「MPX68K」に保存されます。",
+            message: "\(names) を選択してください。\nXEiJ の統合 ROM（1 MiB）なら IPLROM.DAT または XEIJROM.DAT の 1 ファイルだけで起動できます。\n保存先：「MPX68K for iOS」→「MPX68K」",
             preferredStyle: .alert)
         alert.addAction(UIAlertAction(title: "ROM ファイルを選択…", style: .default) { [weak self] _ in
             self?.presentROMPicker(missing, completion: completion)
@@ -1395,13 +1395,13 @@ final class GameViewController: UIViewController {
                 return
             }
             do {
-                let imported = try fileSystem.importROMFiles(urls, requiredFilenames: missing)
-                let remaining = missing.filter { !imported.contains($0.uppercased()) }
+                _ = try fileSystem.importROMFiles(urls, requiredFilenames: missing)
+                let remaining = fileSystem.missingROMFilenames()
                 if remaining.isEmpty {
                     completion(true)
                 } else {
                     self.showROMImportProblem(
-                        "\(remaining.joined(separator: " と ")) がまだ見つかりません。ファイル名が \(remaining.joined(separator: " / ")) になっているか確認してください。",
+                        "\(remaining.joined(separator: " と ")) がまだ見つかりません。ファイル名を確認するか、1 MiB の IPLROM.DAT または XEIJROM.DAT を選んでください。",
                         missing: remaining, completion: completion)
                 }
             } catch {
