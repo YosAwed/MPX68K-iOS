@@ -120,5 +120,29 @@ struct UnifiedROMChecks {
             }
         }
         print("PASS: single-file import, legacy fallback, preference, invalid image rejection")
+
+        // The legacy folder already contains IPLROM.DAT and XEIJROM.DAT.
+        let canonical = folder.appendingPathComponent("MPX68K")
+        try fm.createDirectory(at: canonical, withIntermediateDirectories: true)
+        let newIPL = canonical.appendingPathComponent("IPLROM.DAT")
+        let newNamed = canonical.appendingPathComponent("XEIJROM.DAT")
+        func selected() -> URL? {
+            UnifiedROM.firstImage(in: [canonical, folder]) { directory, name in
+                let file = directory.appendingPathComponent(name)
+                return fm.isReadableFile(atPath: file.path) ? file : nil
+            }
+        }
+        try withoutSCSIIn.write(to: newNamed)
+        guard selected() == newNamed else { fatalError("FAIL: legacy IPL sibling shadows XEIJROM.DAT") }
+        try withSCSIIn.write(to: newIPL)
+        guard selected() == newNamed else { fatalError("FAIL: same-folder XEIJROM.DAT priority") }
+        try fm.removeItem(at: newNamed)
+        guard selected() == newIPL else { fatalError("FAIL: legacy XEIJROM.DAT shadows full IPL") }
+        try oldIPL.write(to: newIPL)
+        guard selected() == named else { fatalError("FAIL: legacy XEIJROM.DAT fallback") }
+        try fm.removeItem(at: named)
+        try withSCSIIn.write(to: legacy)
+        guard selected() == legacy else { fatalError("FAIL: legacy full IPL fallback") }
+        print("PASS: directory priority for both full ROM names and legacy fallback")
     }
 }

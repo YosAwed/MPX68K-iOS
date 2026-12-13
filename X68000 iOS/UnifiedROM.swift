@@ -57,6 +57,18 @@ enum UnifiedROM {
         }
     }
 
+    /// Exhaust both supported names in Documents/MPX68K before looking in
+    /// legacy locations. A split IPL in another directory must not redirect us.
+    static func firstImage(in directories: [URL], find: (URL, String) -> URL?) -> URL? {
+        for directory in directories {
+            if let named = find(directory, filename) { return named }
+            if let ipl = find(directory, "IPLROM.DAT"), let full = candidate(in: [ipl]) {
+                return full
+            }
+        }
+        return nil
+    }
+
     /// Check the size before allocating, and validate the same bytes we import.
     static func read(_ url: URL) throws -> (data: Data, image: SplitImage) {
         let length = try url.resourceValues(forKeys: [.fileSizeKey]).fileSize ?? 0
