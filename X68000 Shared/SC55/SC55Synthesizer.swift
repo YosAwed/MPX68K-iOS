@@ -1,8 +1,43 @@
 import AVFoundation
 import Foundation
 
+/// A realtime byte can trigger a flush but isn't part of the fragment's timing.
+struct TimedSysExBuffer {
+    private(set) var bytes: [UInt8] = []
+    private var lastByteOffset: TimeInterval = 0
+
+    mutating func append(_ byte: UInt8, at offset: TimeInterval) {
+        bytes.append(byte)
+        lastByteOffset = offset
+    }
+
+    mutating func take() -> (bytes: [UInt8], offset: TimeInterval)? {
+        guard !bytes.isEmpty else { return nil }
+        defer { bytes = [] }
+        return (bytes, lastByteOffset)
+    }
+}
+
 /// Monotonic deadlines and FIFO byte order, including SysEx across UART backpressure.
 struct SC55MIDIEventQueue {
+    static let byteLimit = 65536
+    enum Delivery { case uart, completeMessages }
+    private let delivery: Delivery
+
+    init(delivery: Delivery = .uart) {
+        self.delivery = delivery
+    }
+
+    static func forMT32() -> SC55MIDIEventQueue {
+        #if os(iOS)
+        // Munt limits fragmented SysEx to 32 KiB. Keep complete dumps intact.
+        return SC55MIDIEventQueue(delivery: .completeMessages)
+        #else
+        // Preserve the macOS bridge's original 1 KiB stream chunks.
+        return SC55MIDIEventQueue()
+        #endif
+    }
+
     private struct Event {
         let bytes: [UInt8]
         let deadline: TimeInterval
@@ -13,7 +48,7 @@ struct SC55MIDIEventQueue {
     private(set) var pendingBytes = 0
 
     mutating func enqueue(_ bytes: [UInt8], deadline: TimeInterval) -> Bool {
-        guard deadline.isFinite, bytes.count <= 65536 - pendingBytes else { return false }
+        guard deadline.isFinite, bytes.count <= Self.byteLimit - pendingBytes else { return false }
         guard !bytes.isEmpty else { return true }
         // A delay reduction must not send a later note-off ahead of its note-on.
         let orderedDeadline = max(deadline, events.last?.deadline ?? deadline)
@@ -22,13 +57,19 @@ struct SC55MIDIEventQueue {
         return true
     }
 
-    mutating func flush(dueBy now: TimeInterval, send: ([UInt8]) -> Bool) {
+    // Both bridges consume the bytes synchronously. Borrow the event's storage
+    // for the call, including when retrying a partially accepted SysEx.
+    @discardableResult
+    mutating func flush(dueBy now: TimeInterval, send: (UnsafeBufferPointer<UInt8>) -> Bool) -> Bool {
+        var accepted = true
         while head < events.count, events[head].deadline <= now {
             let event = events[head]
-            let end = min(byteOffset + 1024, event.bytes.count)
-            let chunk = Array(event.bytes[byteOffset..<end])
-            guard send(chunk) else { break }
-            pendingBytes -= chunk.count
+            let end = delivery == .uart ? min(byteOffset + 1024, event.bytes.count) : event.bytes.count
+            accepted = event.bytes.withUnsafeBufferPointer { bytes in
+                send(UnsafeBufferPointer(rebasing: bytes[byteOffset..<end]))
+            }
+            guard accepted else { break }
+            pendingBytes -= end - byteOffset
             byteOffset = end
             if byteOffset == event.bytes.count {
                 head += 1
@@ -39,6 +80,7 @@ struct SC55MIDIEventQueue {
             events.removeFirst(head)
             head = 0
         }
+        return accepted
     }
 
     var nextDeadline: TimeInterval? { head < events.count ? events[head].deadline : nil }
@@ -47,19 +89,19 @@ struct SC55MIDIEventQueue {
     /// delivers every due event at its own position inside it, instead of all at the
     /// buffer start. Late events go first. Returns false if rendering failed.
     mutating func render(bufferStart start: TimeInterval, frames: Int, sampleRate: Double,
-                         send: ([UInt8]) -> Bool, render: (_ offset: Int, _ count: Int) -> Bool) -> Bool {
+                         send: (UnsafeBufferPointer<UInt8>) -> Bool,
+                         render: (_ offset: Int, _ count: Int) -> Bool) -> Bool {
         var offset = 0
         while let deadline = nextDeadline {
-            let position = Int(((deadline - start) * sampleRate).rounded())
-            guard position < frames else { break }
+            let frame = ((deadline - start) * sampleRate).rounded()
+            guard frame < Double(frames) else { break }
+            let position = Int(max(0, frame))
             if position > offset {
                 guard render(offset, position - offset) else { return false }
                 offset = position
             }
-            let before = pendingBytes
-            flush(dueBy: deadline, send: send)
             // Backpressure (SC-55 UART full): retry in the next buffer.
-            if pendingBytes == before { break }
+            guard flush(dueBy: deadline, send: send) else { break }
         }
         return offset >= frames || render(offset, frames - offset)
     }
@@ -309,7 +351,7 @@ final class SC55Synthesizer {
         let start = bufferClock.bufferStart(now: ProcessInfo.processInfo.systemUptime,
                                             period: Double(frames) / format.sampleRate)
         let rendered = pendingMIDI.render(bufferStart: start, frames: frames, sampleRate: format.sampleRate,
-                                          send: { chunk in X68SC55_Send(chunk, chunk.count) },
+                                          send: { chunk in X68SC55_Send(chunk.baseAddress, chunk.count) },
                                           render: { offset, count in
             X68SC55_Render(channels[0] + offset, channels[1] + offset, count)
         })

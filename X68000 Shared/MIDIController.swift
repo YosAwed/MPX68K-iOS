@@ -74,7 +74,7 @@ class MIDIController {
 
     private var configurationGeneration = 0
 
-    /// How long OPM/ADPCM audio generated now takes to be heard (set by GameScene).
+    /// OPM/ADPCM queue time before the shared output device (set by GameScene).
     /// Internal modules are delayed by this minus their own latency, so they sound
     /// together with FM/ADPCM; the manual MIDI output delay then only applies to
     /// external MIDI (and to internal modules while FM latency is unknown).
@@ -390,7 +390,11 @@ class MIDIController {
         pendingExpected = 0
         pendingData.removeAll()
         inSysEx = false
+        #if os(iOS)
+        sysExBuffer = TimedSysExBuffer()
+        #else
         sysExBuffer.removeAll()
+        #endif
     }
 
     /// Reboots the active internal module together with the emulated X68000.
@@ -438,7 +442,11 @@ class MIDIController {
     private var pendingExpected: Int = 0
     private var pendingData: [UInt8] = []
     private var inSysEx: Bool = false
+    #if os(iOS)
+    private var sysExBuffer = TimedSysExBuffer()
+    #else
     private var sysExBuffer: [UInt8] = []
+    #endif
     
     
     init() {
@@ -559,13 +567,61 @@ class MIDIController {
             }
             handleIncomingByte(buffer[i])
         }
+        #if os(iOS)
+        // The SC-55 still clocks each byte through its UART. Feed long dumps
+        // as they arrive instead of waiting for F7 and replaying the entire dump.
+        if inSysEx && usesInternalSC55 { flushSysExBytes() }
+        #endif
         currentByteOffset = 0
     }
+
+    #if os(iOS)
+    private func flushSysExBytes() {
+        guard let fragment = sysExBuffer.take() else { return }
+        sendEvent(fragment.bytes, byteOffset: fragment.offset)
+    }
+    #endif
+
     /// Time offset of the byte being parsed; a message takes the offset of its last byte.
     private var currentByteOffset: TimeInterval = 0
 
     private func handleIncomingByte(_ byte: UInt8) {
         if inSysEx {
+            #if os(iOS)
+            if byte >= 0xF8 {
+                // Preserve wire order for the UART. Other destinations receive
+                // realtime separately so it never enters the SysEx checksum.
+                if usesInternalSC55 { flushSysExBytes() }
+                sendEvent([byte])
+                return
+            }
+            // Only the UART flushes fragments. An empty MT-32 buffer here
+            // means that the current dump exceeded the queue limit.
+            if usesInternalMT32 && sysExBuffer.bytes.isEmpty && (byte < 0x80 || byte == 0xF7) {
+                if byte == 0xF7 { inSysEx = false }
+                return
+            }
+            if byte < 0x80 {
+                // Reserve the last byte for F7. A malformed dump must not
+                // exhaust memory or stop the module when the queue rejects it.
+                if usesInternalMT32 && sysExBuffer.bytes.count >= SC55MIDIEventQueue.byteLimit - 1 {
+                    sysExBuffer = TimedSysExBuffer()
+                    warningLog("MT-32 SysEx exceeds the MIDI queue limit, message discarded", category: .audio)
+                    return
+                }
+                sysExBuffer.append(byte, at: currentByteOffset)
+                return
+            }
+            inSysEx = false
+            if byte == 0xF7 {
+                sysExBuffer.append(byte, at: currentByteOffset)
+                flushSysExBytes()
+                return
+            }
+            // A new non-realtime status aborts an unterminated SysEx. Process
+            // it normally so a missing F7 cannot swallow the rest of the song.
+            sysExBuffer = TimedSysExBuffer()
+            #else
             if byte >= 0xF8 { // realtime can interleave with SysEx
                 sendEvent([byte])
                 return
@@ -577,13 +633,20 @@ class MIDIController {
                 inSysEx = false
             }
             return
+            #endif
         }
 
         if byte >= 0x80 {
             if byte == 0xF0 {
                 inSysEx = true
+                #if os(iOS)
+                runningStatus = nil
+                sysExBuffer = TimedSysExBuffer()
+                sysExBuffer.append(byte, at: currentByteOffset)
+                #else
                 sysExBuffer.removeAll(keepingCapacity: true)
                 sysExBuffer.append(byte)
+                #endif
                 pendingStatus = nil
                 pendingExpected = 0
                 pendingData.removeAll(keepingCapacity: true)
@@ -655,14 +718,14 @@ class MIDIController {
         return 2
     }
 
-    private func sendEvent(_ event: [UInt8]) {
+    private func sendEvent(_ event: [UInt8], byteOffset: TimeInterval? = nil) {
         guard !event.isEmpty else { return }
 
         if let synth = activeSynthesizer {
             if automaticInternalDelayMs == nil { updateInternalDelay() }
             // Bytes arrive once per emulated frame; shift each message back (or forward,
             // while still in the Tx FIFO) to where it happened relative to the FM audio.
-            let offsetMs = max(-1000, min(1000, currentByteOffset * 1000))
+            let offsetMs = max(-1000, min(1000, (byteOffset ?? currentByteOffset) * 1000))
             synth.send(event, delayMs: max(0, internalDelayMs + offsetMs))
             return
         }

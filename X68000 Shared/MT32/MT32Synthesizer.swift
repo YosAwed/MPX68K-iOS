@@ -42,7 +42,7 @@ final class MT32Synthesizer: InternalMIDISynthesizer {
     private let format = AVAudioFormat(standardFormatWithSampleRate: 48000, channels: 2)!
     private var generation = 0
     private var running = false
-    private var pendingMIDI = SC55MIDIEventQueue()
+    private var pendingMIDI = SC55MIDIEventQueue.forMT32()
     private var bufferClock = InternalSynthBufferClock()
     private var clockGeneration = -1
     // 384 frames = 8 ms, the same period as the SC-55 (512 frames at 64 kHz).
@@ -257,7 +257,7 @@ final class MT32Synthesizer: InternalMIDISynthesizer {
         running = false
         player.stop()
         engine.stop()
-        pendingMIDI = SC55MIDIEventQueue()
+        pendingMIDI = SC55MIDIEventQueue.forMT32()
         if wasLoaded {
             X68MT32_Unload()
             DispatchQueue.main.async { self.loadedROMDescription = nil }
@@ -269,7 +269,7 @@ final class MT32Synthesizer: InternalMIDISynthesizer {
             guard self.running else { return }
             self.generation += 1
             self.player.stop()
-            self.pendingMIDI = SC55MIDIEventQueue()
+            self.pendingMIDI = SC55MIDIEventQueue.forMT32()
             guard X68MT32_Reset() else {
                 self.fail("MT-32のリセットに失敗しました。")
                 return
@@ -311,15 +311,14 @@ final class MT32Synthesizer: InternalMIDISynthesizer {
             clockGeneration = generation
             bufferClock.reset()
         }
-        // Munt parses a byte stream, so SysEx split into chunks is reassembled. Its event
-        // queue is sized so that one period's input cannot overflow; never resend a chunk.
+        // Never retry an event after Munt has parsed its bytes.
         // Events are delivered between partial renders, i.e. at their deadline's frame.
         let frames = Int(framesPerBuffer)
         let start = bufferClock.bufferStart(now: ProcessInfo.processInfo.systemUptime,
                                             period: Double(frames) / format.sampleRate)
         let rendered = pendingMIDI.render(bufferStart: start, frames: frames, sampleRate: format.sampleRate,
                                           send: { chunk in
-            if !X68MT32_Send(chunk, chunk.count) {
+            if !X68MT32_Send(chunk.baseAddress, chunk.count) {
                 warningLog("MT-32 MIDI queue overflow; events dropped", category: .audio)
             }
             return true

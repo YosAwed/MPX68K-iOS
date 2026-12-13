@@ -342,8 +342,13 @@ This architecture enables MPX68K to provide authentic X68000 emulation while mai
 
 ## Internal SC-55 MIDI destination
 
-`MIDIController` routes complete messages, including running-status MIDI and SysEx,
-to either CoreMIDI or `SC55Synthesizer`. Internal MIDI captures a monotonic arrival
+`MIDIController` routes MIDI to CoreMIDI, `SC55Synthesizer` or `MT32Synthesizer`.
+On iOS the SC-55 UART receives SysEx fragments at frame boundaries and before
+interleaved realtime bytes. Each fragment takes its own last byte's timestamp,
+not the realtime byte's. Other destinations and macOS receive a complete SysEx
+at its final byte and realtime messages separately. On iOS a new status can
+interrupt an incomplete SysEx, and F0 clears running status.
+Internal MIDI captures a monotonic arrival
 deadline and applies the configured delay on the audio worker, without waiting for
 another SpriteKit frame. External MIDI retains the existing frame-flushed delay queue.
 Changing destinations clears delayed messages and parser state. The fallback frame
@@ -365,7 +370,7 @@ AVAudioPlayerNode/AVAudioEngine performs hardware-rate conversion. Generation to
 invalidate completions after stop/reset/reconfiguration. Firmware is advanced silently
 for four emulated seconds (validated with SC-55 v1.21) before playback. MIDI queues and per-render
 instruction work are bounded; failures stop the internal module and surface an alert.
-The existing FM/ADPCM AudioQueue and recording tap are independent of this engine.
+FM/ADPCM playback and the recording tap are independent of this engine.
 
 Run `make -C tests/sc55` for synthetic-firmware sanitizer checks (no proprietary ROMs).
 Actual boot, GS SysEx behavior, musical timing and audible fidelity require user ROMs.
@@ -376,10 +381,10 @@ resolution options; ordinary bookmarks grant no additional filesystem access.
 
 ## Internal MIDI synchronization with FM/ADPCM
 
-OPM/ADPCM audio waits in the core's ring buffer (`X68000_GetAudioBacklogFrames`) and
-then in four 100 ms AudioQueue buffers, so its latency is several hundred ms and
-varies by session. `AudioStream.pendingOutputSeconds()` adds the ring backlog to the
-frames enqueued but not yet played (AudioQueue timeline). Once per emulated frame
+On iOS, RemoteIO consumes OPM/ADPCM audio directly from the core's ring buffer.
+`AudioStream.pendingOutputSeconds()` measures the backlog with
+`X68000_GetAudioBacklogFrames`. On macOS it also includes the outstanding
+AudioQueue frames. Once per emulated frame
 `MIDIController` smooths this value and delays internal MIDI by it minus the active
 module's `outputLatency` (two queued 8 ms buffers). The shared output device latency
 cancels out. The fixed manual delay remains for external MIDI and as a fallback while
@@ -403,9 +408,11 @@ delay emulation is off (`MIDIDelayMode_IMMEDIATE`) because the stamps include it
 its own AVAudioEngine, three reusable 384-frame (8 ms) buffers, arrival deadlines checked
 before each buffer, generation tokens, and iOS restart after configuration changes
 and interruptions. It renders at 48 kHz (`AnalogOutputMode_ACCURATE`) and needs no
-firmware warmup. Munt parses the byte stream itself, so the 1 KiB chunks produced by
-`SC55MIDIEventQueue` are reassembled, and its event queue is sized so it cannot
-overflow within one period.
+firmware warmup. The audio worker borrows the queued bytes during each synchronous
+bridge call. The SC-55 UART accepts chunks of up to 1 KiB. Munt receives complete
+events on iOS to avoid its 32 KiB fragmented SysEx limit; macOS retains 1 KiB
+chunks. The host queue is bounded at
+64 KiB per module.
 
 ROMs are found by content, not by name: every plausibly sized file in the folder is
 identified by SHA-1 (cached per path, size and modification date), and the preferred

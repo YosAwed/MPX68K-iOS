@@ -30,8 +30,9 @@ static const Bit32u RESONANCE_DECAY_THRESHOLD_CUTOFF_VALUE = 144 << 18;
 static const Bit32u MAX_CUTOFF_VALUE = 240 << 18;
 static const LogSample SILENCE = {65535, LogSample::POSITIVE};
 
-// These two tables are accessed extremely often. Keeping the direct pointers here significantly improves performance in most cases.
-static const Bit16u *exp9;
+// MPX68K, 2026-12-13: cache the original integer interpolation for all 12-bit fractions.
+// Pitch, cutoff and both log samples share this 8 KiB table.
+static Bit16u interpolatedExp[4096];
 static const Bit16u *logsin9;
 // This is accessed less often, but it's still on the critical path.
 static const Bit8u *resAmpDecayFactors;
@@ -39,6 +40,10 @@ static const Bit8u *resAmpDecayFactors;
 namespace LA32Utilites {
 
 static inline Bit16u interpolateExp(const Bit16u fract) {
+    return interpolatedExp[fract];
+}
+
+static Bit16u computeExp(const Bit16u *exp9, const Bit16u fract) {
 	Bit16u expTabIndex = fract >> 3;
 	Bit16u extraBits = ~fract & 7;
 	Bit16u expTabEntry2 = 8191 - exp9[expTabIndex];
@@ -348,7 +353,9 @@ Bit32u LA32WaveGenerator::getPCMInterpolationFactor() const {
 }
 
 void LA32IntPartialPair::initTables(const Tables &tables) {
-	exp9 = tables.exp9;
+    for (unsigned int i = 0; i < 4096; ++i) {
+        interpolatedExp[i] = LA32Utilites::computeExp(tables.exp9, Bit16u(i));
+    }
 	logsin9 = tables.logsin9;
 	resAmpDecayFactors = tables.resAmpDecayFactors;
 }

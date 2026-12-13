@@ -2,6 +2,30 @@ import Foundation
 
 @main
 struct SC55HostChecks {
+    static func checkSysExFragments() {
+        // Deliver the fragment on its last byte, before the realtime clock.
+        var fragment = TimedSysExBuffer()
+        fragment.append(0xF0, at: -0.004)
+        fragment.append(0x41, at: -0.003)
+        let beforeClock = fragment.take()!
+        precondition(beforeClock.bytes == [0xF0, 0x41] && beforeClock.offset == -0.003)
+        precondition(fragment.take() == nil)
+        fragment.append(0xF7, at: 0)
+        let end = fragment.take()!
+        precondition(end.bytes == [0xF7] && end.offset == 0)
+
+        // macOS retains the original 1 KiB stream chunks for Munt.
+        var mt32 = SC55MIDIEventQueue.forMT32()
+        precondition(mt32.enqueue([UInt8](repeating: 0x41, count: 2050), deadline: 1))
+        var sizes: [Int] = []
+        mt32.flush(dueBy: 1) { sizes.append($0.count); return true }
+        #if os(iOS)
+        precondition(sizes == [2050])
+        #else
+        precondition(sizes == [1024, 1024, 2])
+        #endif
+    }
+
     static func checkMIDIDeadlines() {
         var queue = SC55MIDIEventQueue()
         let noteOn: [UInt8] = [0x90, 60, 100]
@@ -10,13 +34,13 @@ struct SC55HostChecks {
         precondition(queue.enqueue(noteOn, deadline: 10.300))
         // A later event with a reduced delay must still follow the earlier event.
         precondition(queue.enqueue(noteOff, deadline: 10.100))
-        queue.flush(dueBy: 10.299) { sent.append($0); return true }
+        queue.flush(dueBy: 10.299) { sent.append(Array($0)); return true }
         precondition(sent.isEmpty)
-        queue.flush(dueBy: 10.300) { sent.append($0); return true }
+        queue.flush(dueBy: 10.300) { sent.append(Array($0)); return true }
         precondition(sent == [noteOn, noteOff] && queue.pendingBytes == 0)
         precondition(!queue.enqueue(noteOn, deadline: .nan))
 
-        let sysEx = [UInt8](repeating: 0x42, count: 2499) + [0xF7]
+        let sysEx: [UInt8] = [0xF0] + (0..<2498).map { UInt8($0 % 127) } + [0xF7]
         precondition(queue.enqueue(sysEx, deadline: 11))
         precondition(queue.enqueue(noteOn, deadline: 11.1))
         var bytes: [UInt8] = []
@@ -32,9 +56,51 @@ struct SC55HostChecks {
         precondition(!queue.enqueue(noteOn, deadline: 20))
         queue = SC55MIDIEventQueue() // Stop/reset cancels future messages.
         queue.flush(dueBy: 30) { _ in preconditionFailure("Reset leaked delayed MIDI") }
+
+        // A complete Munt dump larger than its fragmented-message limit must
+        // cross the bridge as a single message, including both delimiters.
+        var munt = SC55MIDIEventQueue(delivery: .completeMessages)
+        let dump: [UInt8] = [0xF0] + [UInt8](repeating: 0x41, count: 40000) + [0xF7]
+        precondition(munt.enqueue(dump, deadline: 15))
+        precondition(munt.flush(dueBy: 15) { $0.elementsEqual(dump) })
+        precondition(munt.pendingBytes == 0)
+
+        // Exercise the actual render path at both module rates. A full UART
+        // stops delivery for this buffer, even if an earlier chunk succeeded.
+        for rate in [48000.0, 64000.0] {
+            let frames = Int(rate * 0.008)
+            let middle = frames / 2
+            var cursor = 0
+            var attempts = 0
+            var received: [UInt8] = []
+            precondition(queue.enqueue(noteOn, deadline: 30.004))
+            precondition(queue.enqueue(sysEx, deadline: 30.004))
+            precondition(queue.enqueue(noteOff, deadline: 30.008))
+            precondition(queue.render(bufferStart: 30, frames: frames, sampleRate: rate, send: { chunk in
+                precondition(cursor == middle)
+                attempts += 1
+                if attempts == 3 { return false }
+                received += chunk
+                return true
+            }, render: { offset, count in
+                precondition(offset == cursor && count == middle)
+                cursor += count
+                return true
+            }))
+            precondition(attempts == 3 && cursor == frames && received.count == noteOn.count + 1024)
+            precondition(queue.render(bufferStart: 30.008, frames: frames, sampleRate: rate, send: { chunk in
+                received += chunk
+                return true
+            }, render: { offset, count in
+                precondition(offset == 0 && count == frames && received == noteOn + sysEx + noteOff)
+                return true
+            }))
+            precondition(queue.pendingBytes == 0)
+        }
     }
 
     static func main() throws {
+        checkSysExFragments()
         checkMIDIDeadlines()
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
