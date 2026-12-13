@@ -689,6 +689,9 @@ class FileSystem {
     private static let legacyDocumentsDirectoryName = "X68000"
 
     weak var gameScene: GameScene?
+    #if os(iOS)
+    private var cgromLoadedFromUnifiedROM = false
+    #endif
     
     // Track currently loading disk pairs to prevent duplicate operations (static to work across instances)
     private static var currentlyLoadingPair: String?
@@ -983,7 +986,11 @@ class FileSystem {
             errorLog("Failed to get README.txt path", category: .fileSystem)
             return
         }
+        #if os(iOS)
+        let todayText = "Put IPLROM.DAT + CGROM.DAT or one 1 MiB XEiJ image (IPLROM.DAT or XEIJROM.DAT) here.\nDisk images and SRAM.DAT (save data) are also stored here."
+        #else
         let todayText = "MPX68K is ready. Put CGROM.DAT, IPLROM.DAT, and disk images here.\nSRAM.DAT (save data) is also saved in this directory."
+        #endif
         if ( FileManager.default.fileExists( atPath: fileURL.path ) == true ) {
         } else {
             do {
@@ -2370,13 +2377,57 @@ class FileSystem {
     }
 
     // MARK: - ROM Management
+    #if os(iOS)
+    private func unifiedROMURL() -> URL? {
+        guard let documents = try? FileManager.default.url(for: .documentDirectory, in: .userDomainMask,
+                                                            appropriateFor: nil, create: false) else { return nil }
+        return UnifiedROM.firstImage(in: getSearchDirectories(containerURL: documents)) { directory, name in
+            self.searchInDirectory(directory, filename: name)
+        }
+    }
+
+    private func loadUnifiedROM(_ url: URL) -> Result<Void, ROMLoadError> {
+        let name = url.lastPathComponent
+        do {
+            let image = try UnifiedROM.read(url).image
+            guard let cg = X68000_GetCGROMPointer(),
+                  let ipl = X68000_GetIPLROMPointer(),
+                  let ext = X68000_GetExtIPLROMPointer() else {
+                return .failure(.unifiedROM(name, "ROM バッファを取得できません。"))
+            }
+            image.cgrom.copyBytes(to: cg, count: UnifiedROM.cgromSize)
+            image.extROM.copyBytes(to: ext, count: UnifiedROM.extRomSize)
+            image.iplROM.copyBytes(to: ipl, count: UnifiedROM.iplRomSize)
+            cgromLoadedFromUnifiedROM = true
+            infoLog("Loaded \(name) (1 MiB, masked SCSIIN: \(image.strippedSCSIInROM))", category: .fileSystem)
+            return .success(())
+        } catch {
+            return .failure(.unifiedROM(name, error.localizedDescription))
+        }
+    }
+    #endif
+
     func missingROMFilenames() -> [String] {
+        #if os(iOS)
+        if unifiedROMURL() != nil { return [] }
+        #endif
         let required = ["IPLROM.DAT", "CGROM.DAT"]
         return required.filter { findFileInDocuments($0) == nil }
     }
 
     func importROMFiles(_ urls: [URL], requiredFilenames: [String]) throws -> Set<String> {
         let requiredSet = Set(requiredFilenames.map { $0.uppercased() })
+        #if os(iOS)
+        if !requiredSet.isEmpty, requiredSet.isSubset(of: ["IPLROM.DAT", "CGROM.DAT"]),
+           let image = UnifiedROM.candidate(in: urls) {
+            guard let destination = getDocumentsPath(UnifiedROM.filename) else {
+                throw X68MacError.invalidConfiguration("Documents path unavailable for \(UnifiedROM.filename)")
+            }
+            try UnifiedROM.importImage(image, into: destination.deletingLastPathComponent())
+            FileSystem.clearFileSearchCache()
+            return [UnifiedROM.filename]
+        }
+        #endif
         var imported: Set<String> = []
 
         for url in urls {
@@ -2404,6 +2455,9 @@ class FileSystem {
     func loadCGROM() -> Bool
     {
         infoLog("==== Load CGROM ====", category: .fileSystem)
+        #if os(iOS)
+        if cgromLoadedFromUnifiedROM { return true }
+        #endif
         guard let url = findFileInDocuments("CGROM.DAT") else {
             errorLog("CRITICAL: CGROM.DAT not found - emulator cannot start", category: .fileSystem)
             return false
@@ -2483,6 +2537,16 @@ class FileSystem {
     func loadIPLROM(selectedStorageBusMode: Int) -> Result<Void, ROMLoadError>
     {
         infoLog("==== Load IPLROM ====", category: .fileSystem)
+        #if os(iOS)
+        cgromLoadedFromUnifiedROM = false
+        X68000_ClearExtIPLROM()
+        if let image = unifiedROMURL() {
+            if case .failure(let error) = loadUnifiedROM(image) {
+                return .failure(error)
+            }
+            return loadExternalSCSIROM(selectedStorageBusMode: selectedStorageBusMode)
+        }
+        #endif
 
         guard let url = findFileInDocuments("IPLROM.DAT") else {
             errorLog("CRITICAL: IPLROM.DAT not found - emulator cannot start", category: .fileSystem)
@@ -2529,6 +2593,10 @@ class FileSystem {
             }
         }
 
+        return loadExternalSCSIROM(selectedStorageBusMode: selectedStorageBusMode)
+    }
+
+    private func loadExternalSCSIROM(selectedStorageBusMode: Int) -> Result<Void, ROMLoadError> {
         // Optional: Load SCSI external ROM (8KB) for SCSI / SCSI-U mode.
         // SCSIEXROM.DAT (external SCSI, SCSIEX type) is required — its layout
         // matches the IPL ROM IOCS table.  SCSIINROM.DAT is an internal SCSI

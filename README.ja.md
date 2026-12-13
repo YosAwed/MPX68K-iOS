@@ -38,12 +38,12 @@ MMDSP 風の OPM（YM2151）と ADPCM のモニターです。FM 8 チャンネ�
 
 ## ROM とディスクイメージの用意
 
-次の ROM ファイルが必要です。
+次のどちらかを用意してください。
 
-| ファイル | 内容 |
-| --- | --- |
-| `IPLROM.DAT` | X68000 の IPL ROM |
-| `CGROM.DAT` | キャラクタジェネレータ ROM |
+- XEiJ の統合 ROM（1 MiB、1,048,576 バイト）：`IPLROM.DAT` または `XEIJROM.DAT` の 1 ファイルだけで起動できます。`CGROM.DAT` は不要です。
+- 従来の分割 ROM：`IPLROM.DAT`（128 KiB）と `CGROM.DAT`（768 KiB）の 2 ファイル。
+
+選択画面から取り込んだ統合 ROM は、従来のファイルを上書きしないよう `XEIJROM.DAT` として保存し、起動時に優先します。分割 ROM に戻すには、`XEIJROM.DAT` をフォルダの外に移し、従来の 2 ファイルを置いて再起動してください。
 
 初回起動時、足りない ROM があると選択画面が出ます。ファイル App で次の場所にコピーしてもかまいません。
 
@@ -112,6 +112,8 @@ make -C tests/core
 make -C tests/mt32
 make -C tests/sc55
 ```
+
+`swiftc` があれば `make -C tests/core` で XEiJ 統合 ROM も合成データで検証します。単独で実行するには `sh tests/xeijrom/run-host-tests.sh` を使います。
 
 `tests/mt32` と `tests/sc55` には実 ROM で確かめる `rom` ターゲットもあります（例: `make -C tests/mt32 rom ROM_DIR=...`）。
 
