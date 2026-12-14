@@ -1,0 +1,35 @@
+// !$*UTF8*$!
+{
+    archiveVersion = 1;
+    classes = {};
+    objectVersion = 56;
+    objects = {
+        A00000000000000000000001 = {isa = PBXProject; attributes = {TargetAttributes = {A00000000000000000000003 = {TestTargetID = A00000000000000000000002; }; }; }; buildConfigurationList = A00000000000000000000004; compatibilityVersion = "Xcode 14.0"; developmentRegion = en; hasScannedForEncodings = 0; knownRegions = (en,Base,); mainGroup = A00000000000000000000007; productRefGroup = A00000000000000000000008; projectDirPath = ""; projectRoot = ""; targets = (A00000000000000000000002,A00000000000000000000003,); };
+        A00000000000000000000002 = {isa = PBXNativeTarget; buildConfigurationList = A00000000000000000000005; buildPhases = (A00000000000000000000010,A00000000000000000000011,A00000000000000000000012,); buildRules = (); dependencies = (); name = FixtureInbox; productName = FixtureInbox; productReference = A00000000000000000000009; productType = "com.apple.product-type.application"; };
+        A00000000000000000000003 = {isa = PBXNativeTarget; buildConfigurationList = A00000000000000000000006; buildPhases = (A00000000000000000000013,A00000000000000000000014,A00000000000000000000015,); buildRules = (); dependencies = (A00000000000000000000016,); name = PickerUITests; productName = PickerUITests; productReference = A0000000000000000000000A; productType = "com.apple.product-type.bundle.ui-testing"; };
+        A00000000000000000000007 = {isa = PBXGroup; children = (A0000000000000000000000B,A0000000000000000000000C,A0000000000000000000000D,A00000000000000000000008,); sourceTree = "<group>"; };
+        A00000000000000000000008 = {isa = PBXGroup; children = (A00000000000000000000009,A0000000000000000000000A,); name = Products; sourceTree = "<group>"; };
+        A00000000000000000000009 = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = FixtureInbox.app; sourceTree = BUILT_PRODUCTS_DIR; };
+        A0000000000000000000000A = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = PickerUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
+        A0000000000000000000000B = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Host.swift; sourceTree = "<group>"; };
+        A0000000000000000000000C = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PickerUITests.swift; sourceTree = "<group>"; };
+        A0000000000000000000000D = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = "Host.plist"; sourceTree = "<group>"; };
+        A0000000000000000000000E = {isa = PBXBuildFile; fileRef = A0000000000000000000000B; };
+        A0000000000000000000000F = {isa = PBXBuildFile; fileRef = A0000000000000000000000C; };
+        A00000000000000000000010 = {isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (A0000000000000000000000E,); runOnlyForDeploymentPostprocessing = 0; };
+        A00000000000000000000011 = {isa = PBXFrameworksBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
+        A00000000000000000000012 = {isa = PBXResourcesBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
+        A00000000000000000000013 = {isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (A0000000000000000000000F,); runOnlyForDeploymentPostprocessing = 0; };
+        A00000000000000000000014 = {isa = PBXFrameworksBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
+        A00000000000000000000015 = {isa = PBXResourcesBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
+        A00000000000000000000016 = {isa = PBXTargetDependency; target = A00000000000000000000002; targetProxy = A00000000000000000000017; };
+        A00000000000000000000017 = {isa = PBXContainerItemProxy; containerPortal = A00000000000000000000001; proxyType = 1; remoteGlobalIDString = A00000000000000000000002; remoteInfo = FixtureInbox; };
+        A00000000000000000000004 = {isa = XCConfigurationList; buildConfigurations = (A00000000000000000000018,); defaultConfigurationIsVisible = 0; defaultConfigurationName = Debug; };
+        A00000000000000000000018 = {isa = XCBuildConfiguration; buildSettings = {SDKROOT = iphoneos; IPHONEOS_DEPLOYMENT_TARGET = 17.0; TARGETED_DEVICE_FAMILY = "1,2"; SWIFT_VERSION = 5.0; SWIFT_OPTIMIZATION_LEVEL = "-Onone"; CLANG_ENABLE_MODULES = YES; ENABLE_TESTABILITY = YES; }; name = Debug; };
+        A00000000000000000000005 = {isa = XCConfigurationList; buildConfigurations = (A00000000000000000000019,); defaultConfigurationIsVisible = 0; defaultConfigurationName = Debug; };
+        A00000000000000000000019 = {isa = XCBuildConfiguration; buildSettings = {PRODUCT_NAME = "$(TARGET_NAME)"; PRODUCT_BUNDLE_IDENTIFIER = org.mpxkit.FixtureInbox; INFOPLIST_FILE = Host.plist; GENERATE_INFOPLIST_FILE = NO; LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks"; }; name = Debug; };
+        A00000000000000000000006 = {isa = XCConfigurationList; buildConfigurations = (A0000000000000000000001A,); defaultConfigurationIsVisible = 0; defaultConfigurationName = Debug; };
+        A0000000000000000000001A = {isa = XCBuildConfiguration; buildSettings = {PRODUCT_NAME = "$(TARGET_NAME)"; PRODUCT_BUNDLE_IDENTIFIER = org.mpxkit.PickerUITests; GENERATE_INFOPLIST_FILE = YES; TEST_TARGET_NAME = FixtureInbox; LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks @loader_path/Frameworks"; }; name = Debug; };
+    };
+    rootObject = A00000000000000000000001;
+}
