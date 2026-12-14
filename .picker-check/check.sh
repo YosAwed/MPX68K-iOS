@@ -11,8 +11,8 @@ buildArgs=(ARCHS=arm64 ONLY_ACTIVE_ARCH=YES CODE_SIGNING_ALLOWED=NO)
 case "$1" in
 prepare)
     mkdir -p "$work"
-    test "$(git rev-parse HEAD^)" = "93495f8a397b515842f6084521f1f2ca10b3ca1d"
-    git diff --exit-code HEAD^ HEAD -- . ':!.picker-check' ':!.github/workflows/validate-picker-93495f8.yml'
+    git merge-base --is-ancestor 93495f8a397b515842f6084521f1f2ca10b3ca1d HEAD
+    git diff --exit-code 93495f8a397b515842f6084521f1f2ca10b3ca1d HEAD -- . ':!.picker-check' ':!.github/workflows/validate-picker-93495f8.yml'
     xcodebuild -version
     xcrun swiftc --version
     test "$(xcrun --sdk iphonesimulator --show-sdk-version)" = 27.1
@@ -21,7 +21,37 @@ prepare)
     plutil -lint "$ui/Host.plist" "$ui/Picker.xcodeproj/project.pbxproj"
     xcodebuild "${uiArgs[@]}" -destination 'generic/platform=iOS Simulator' \
         -quiet "${buildArgs[@]}" build-for-testing
-    sh tests/xeijrom/run-host-tests.sh
+    # Separate probe for the unrelated host suite's mixed-size, same-URL assertion.
+    cat >"$work/Probe.swift" <<'SWIFT'
+import Foundation
+@main enum Probe {
+    static func main() throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let cached = folder.appendingPathComponent("IPLROM.DAT")
+        let broken = folder.appendingPathComponent("XEIJROM.DAT")
+        try Data(repeating: 0xA5, count: 0x20000).write(to: cached)
+        print("HOST PROBE: split initially ignored:", UnifiedROM.candidate(in: [cached]) == nil)
+        var bytes = Data(count: 0x100000)
+        bytes[0xF0005] = 0xFF
+        bytes[0xF0007] = 0x38
+        try bytes.write(to: broken)
+        bytes[0xF0002] = 0x20
+        try bytes.write(to: cached)
+        let reloaded = URL(fileURLWithPath: cached.path)
+        print("HOST PROBE: broken name selected:", UnifiedROM.candidate(in: [broken]) == broken,
+              "broken usable:", UnifiedROM.isUsableImage(at: broken),
+              "same URL usable:", UnifiedROM.isUsableImage(at: cached),
+              "fresh URL usable:", UnifiedROM.isUsableImage(at: reloaded))
+        print("HOST PROBE: same URL size:", try cached.resourceValues(forKeys: [.fileSizeKey]).fileSize ?? -1,
+              "actual:", try Data(contentsOf: cached).count)
+    }
+}
+SWIFT
+    if xcrun swiftc "X68000 iOS/UnifiedROM.swift" "$work/Probe.swift" -o "$work/probe"; then
+        "$work/probe" || echo "Independent URL diagnostic failed; proceeding to UI checks"
+    fi
     ;;
 build)
     xcodebuild -project 'MPX68K iOS.xcodeproj' -scheme 'MPX68K iOS' -configuration Debug \

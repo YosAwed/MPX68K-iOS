@@ -6,7 +6,7 @@ permissions:
   contents: read
 jobs:
   real-picker:
-    if: github.event.created == true && github.repository == 'YosAwed/MPX68K-iOS'
+    if: github.event.before == '259435647b0bb8d66d5a3bb897051cbb9003e46d' && github.repository == 'YosAwed/MPX68K-iOS'
     runs-on: xcode-27
     timeout-minutes: 48
     env:
@@ -14,7 +14,7 @@ jobs:
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
-          fetch-depth: 2
+          fetch-depth: 8
           persist-credentials: false
       - name: Prepare isolated Files host and XCUITest runner
         run: bash .picker-check/check.sh prepare
