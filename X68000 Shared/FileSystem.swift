@@ -2412,7 +2412,19 @@ class FileSystem {
         if let image = unifiedROMURL(), UnifiedROM.isUsableImage(at: image) { return [] }
         #endif
         let required = ["IPLROM.DAT", "CGROM.DAT"]
-        return required.filter { findFileInDocuments($0) == nil }
+        return required.filter { !hasSplitROM($0) }
+    }
+
+    /// A split ROM file counts as present only when it can stand in for its
+    /// part. On iOS a 1 MiB IPLROM.DAT is a unified image, not a split IPL:
+    /// once it has failed the usability check above, report it as missing so
+    /// importROMFiles replaces it with the split IPL the user selects.
+    private func hasSplitROM(_ name: String) -> Bool {
+        guard let url = findFileInDocuments(name) else { return false }
+        #if os(iOS)
+        if name == "IPLROM.DAT" { return UnifiedROM.isSplitIPLSize(at: url) }
+        #endif
+        return true
     }
 
     func importROMFiles(_ urls: [URL], requiredFilenames: [String]) throws -> Set<String> {
@@ -2546,7 +2558,10 @@ class FileSystem {
                 return loadExternalSCSIROM(selectedStorageBusMode: selectedStorageBusMode)
             case .failure(let error):
                 // A broken unified image must not block a complete split pair.
-                guard findFileInDocuments("IPLROM.DAT") != nil,
+                // The broken image may itself be a 1 MiB IPLROM.DAT, which is
+                // not a split IPL, so require the 128 KiB size here.
+                guard let splitIPL = findFileInDocuments("IPLROM.DAT"),
+                      UnifiedROM.isSplitIPLSize(at: splitIPL),
                       findFileInDocuments("CGROM.DAT") != nil else {
                     return .failure(error)
                 }

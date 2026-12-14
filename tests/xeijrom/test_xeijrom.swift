@@ -158,5 +158,19 @@ struct UnifiedROMChecks {
             fatalError("FAIL: corrupt XEIJROM.DAT is not usable")
         }
         print("PASS: corrupt XEIJROM.DAT is picked by name but not usable")
+
+        // A corrupt 1 MiB IPLROM.DAT is picked as a unified image too, but it
+        // is not a split IPL either: FileSystem must report it as missing so
+        // a selected 128 KiB IPLROM.DAT replaces it.
+        let brokenIPL = brokenDir.appendingPathComponent("IPLROM.DAT")
+        try makeUnifiedROM(sp: 0).write(to: brokenIPL)
+        guard UnifiedROM.candidate(in: [brokenIPL]) == brokenIPL,
+              !UnifiedROM.isUsableImage(at: brokenIPL),
+              !UnifiedROM.isSplitIPLSize(at: brokenIPL),
+              !UnifiedROM.isSplitIPLSize(at: legacy),
+              UnifiedROM.isSplitIPLSize(at: newIPL) else {
+            fatalError("FAIL: full-size IPLROM.DAT is not a split IPL")
+        }
+        print("PASS: corrupt 1 MiB IPLROM.DAT is neither usable nor a split IPL")
     }
 }
