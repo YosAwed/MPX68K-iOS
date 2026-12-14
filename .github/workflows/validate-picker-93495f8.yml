@@ -1,0 +1,28 @@
+name: MPX68K no-ROM first launch via the iOS Files picker
+on:
+  push:
+    branches: ['validation/ios-picker-93495f8']
+permissions:
+  contents: read
+jobs:
+  real-picker:
+    if: github.event.created == true && github.repository == 'YosAwed/MPX68K-iOS'
+    runs-on: xcode-27
+    timeout-minutes: 48
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_27.1.app/Contents/Developer
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Prepare isolated Files host and XCUITest runner
+        run: bash .picker-check/check.sh prepare
+      - name: Build unmodified MPX68K for iOS at 93495f8a397b515842f6084521f1f2ca10b3ca1d
+        run: bash .picker-check/check.sh build
+      - name: First launch, select 1 MiB IPLROM.DAT in the real picker
+        timeout-minutes: 10
+        run: bash .picker-check/check.sh IPLROM
+      - name: Fresh simulator, select XEIJROM.DAT in the real picker
+        timeout-minutes: 10
+        run: bash .picker-check/check.sh XEIJROM
