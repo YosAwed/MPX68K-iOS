@@ -164,3 +164,4 @@ tests/core/_test_image.d88
 !/tools/raster-copy-test/rastercopytest.xdf
 !/tools/sprite-buserr-test/spbetest.xdf
 !/tools/sysport-test/sysporttest.xdf
+!/tools/tankduel/tankduel.xdf

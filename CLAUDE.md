@@ -46,7 +46,7 @@ The loopback TCP cases in `test_scc_rs232c` fail in sandboxes that forbid listen
 `.github/workflows/build.yml` runs the host tests on Linux, checks that the generated project is up to date, and builds the iOS app when the runner has an iOS 27.1+ SDK. Without one, it skips the build with a warning.
 
 ### Test boot disks
-`tools/*-test/` contain self-booting XDF test disks (`./build.sh`, needs m68k binutils, e.g. `PREFIX=m68k-elf-`). The built `.xdf` files are committed. They are the only disk images allowed in the repository: `.gitignore` excludes every other ROM and disk image in any letter case.
+`tools/*-test/` contain self-booting XDF test disks (`./build.sh`, needs m68k binutils, e.g. `PREFIX=m68k-elf-`), and `tools/tankduel/` is a self-booting two-player sample game for the RS-232C cross cable (needs an m68k GCC as well; see its README). The built `.xdf` files are committed. They are the only disk images allowed in the repository: `.gitignore` excludes every other ROM and disk image in any letter case.
 
 ## Architecture
 

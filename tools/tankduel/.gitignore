@@ -1,0 +1,10 @@
+# Build intermediates (build.sh regenerates them; tankduel.xdf is committed)
+*.o
+*.elf
+*.bin
+gfx.h
+test/build/
+test/harness
+test/*.joy
+test/*.log
+test/*.ppm
