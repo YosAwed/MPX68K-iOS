@@ -39,14 +39,16 @@ final class AppDelegate: UIResponder, UIApplicationDelegate {
 
     private func configureAudioSession() {
         let background = GameScene.backgroundContinuationEnabled
+        let silentMode = GameScene.playsInSilentMode
         Self.audioSessionQueue.async {
             let session = AVAudioSession.sharedInstance()
             do {
-                // 「バックグラウンドでも再生を継続」がオンの時だけ .playback にする
-                // （UIBackgroundModes/audio と組み合わせてバックグラウンドで鳴らせるが、消音モードでも鳴る）。
-                // オフの時は .ambient のままにして、消音モードで音を止める。
+                // 「バックグラウンドでも再生を継続」か「消音モードでも音を鳴らす」がオンの時は .playback にする
+                // （UIBackgroundModes/audio と組み合わせてバックグラウンドで鳴らせるが、消音モードでも鳴る。
+                // バックグラウンドの継続がオフなら、resign-active で従来どおり一時停止する）。
+                // どちらもオフの時は .ambient のままにして、消音モードで音を止める。
                 // どちらも他のアプリの音とは混在させる。
-                let category: AVAudioSession.Category = background ? .playback : .ambient
+                let category: AVAudioSession.Category = (background || silentMode) ? .playback : .ambient
                 if session.category != category {
                     try session.setCategory(category, mode: .default, options: [.mixWithOthers])
                 }
