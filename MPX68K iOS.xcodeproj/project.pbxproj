@@ -325,6 +325,10 @@
 			isa = PBXBuildFile;
 			fileRef = 56FA17BEEAAA39C4BDF583C2;
 		};
+		877E02889DAC7575AD17E1C5 = {
+			isa = PBXBuildFile;
+			fileRef = 32C531012986E9525CE2F37E;
+		};
 		885C7A6B633F18B69AEB8CBF = {
 			isa = PBXBuildFile;
 			fileRef = B8E385AE1022583DFEEA60DF;
@@ -504,6 +508,10 @@
 			settings = {
 				COMPILER_FLAGS = "-O2";
 			};
+		};
+		CF8DB7F759DCC9F3F40697D5 = {
+			isa = PBXBuildFile;
+			fileRef = A5F94321CFBD730B7023101B;
 		};
 		D163C10FF279BFEB2B6702BD = {
 			isa = PBXBuildFile;
@@ -866,6 +874,12 @@
 			isa = PBXFileReference;
 			lastKnownFileType = sourcecode.c.c;
 			path = dswin.c;
+			sourceTree = "<group>";
+		};
+		32C531012986E9525CE2F37E = {
+			isa = PBXFileReference;
+			lastKnownFileType = sourcecode.swift;
+			path = SharpIPLROMDownload.swift;
 			sourceTree = "<group>";
 		};
 		331E043C48680FB49CA53ED9 = {
@@ -1347,6 +1361,12 @@
 			isa = PBXFileReference;
 			lastKnownFileType = sourcecode.cpp.cpp;
 			path = LA32FloatWaveGenerator.cpp;
+			sourceTree = "<group>";
+		};
+		A5F94321CFBD730B7023101B = {
+			isa = PBXFileReference;
+			lastKnownFileType = sourcecode.swift;
+			path = LZHArchive.swift;
 			sourceTree = "<group>";
 		};
 		A61D19B4CA01FDC87BC88E4B = {
@@ -2123,10 +2143,12 @@
 				692C09CEA95F4C97C95A9697,
 				D4A3AFB2C7978972D1D8D1E3,
 				179FC47979A76904F7B9FA80,
+				A5F94321CFBD730B7023101B,
 				817A19BD2658224F411F31FA,
 				3A5054669F627FB59A2F5A1F,
 				2E79DA81FF2955EFAAD698AE,
 				56FA17BEEAAA39C4BDF583C2,
+				32C531012986E9525CE2F37E,
 				23C92F7208E98EF0F7D6F610,
 				9963EAE32ABCEF100317E473,
 				6302AD0F93BB58996366758D,
@@ -2326,6 +2348,8 @@
 				1156D335ADDCFE166FA410F2,
 				B5B38CB13076AFAAE9D50933,
 				F4A1D28EAF74C706CA97C280,
+				CF8DB7F759DCC9F3F40697D5,
+				877E02889DAC7575AD17E1C5,
 				52E07A379191F17D2D4B6532,
 				F4DA9407849ADA78C030D829,
 				69C740C8A6F0AF5F36E6FF6D,

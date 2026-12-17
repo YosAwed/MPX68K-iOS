@@ -85,7 +85,7 @@ The project keeps a shared core separated from the platform presentation layer:
 ### Document Architecture
 - **File Format Support**: .dim, .xdf, .2hd, .d88 (floppy), .hdf, .hdm, .hds (hard disk)
 - **ROMs and disks**: Live in the app's `Documents/MPX68K` folder on the device (see README "Set up ROMs and disk images"). They are never committed.
-- **ROM Loading**: Multi-path search for CGROM.DAT/IPLROM.DAT, plus the XEiJ unified ROM; MT-32 and SC-55 ROMs are recognised by content. Without CGROM.DAT, `X68000 iOS/GeneratedCGROM.swift` draws a CGROM-layout font from the system fonts (cached in Library/Caches); a real CGROM.DAT always wins
+- **ROM Loading**: Multi-path search for CGROM.DAT/IPLROM.DAT, plus the XEiJ unified ROM; MT-32 and SC-55 ROMs are recognised by content. Without CGROM.DAT, `X68000 iOS/GeneratedCGROM.swift` draws a CGROM-layout font from the system fonts (cached in Library/Caches); a real CGROM.DAT always wins. Without IPLROM.DAT, the ROM prompt can download Sharp's free-release IPL-ROM 1.0 (`SharpIPLROMDownload.swift`, `LZHArchive.swift`): plain HTTP to retropc.net (the only ATS exception), SHA-256 pinned on the extracted ROM, saved only after the user agrees to the bundled licence. Never bundle the ROM
 
 ## Development Guidelines
 
