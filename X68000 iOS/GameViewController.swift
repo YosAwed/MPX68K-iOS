@@ -142,7 +142,6 @@ final class GameViewController: UIViewController {
 
         let skView = screenController.skView
         skView.ignoresSiblingOrder = true
-        skView.isMultipleTouchEnabled = true
 
         let scene = GameScene.newGameScene()
         gameScene = scene
@@ -742,7 +741,10 @@ final class GameViewController: UIViewController {
 
     private func setUpTouchInput(on skView: SKView) {
         touchMouse = TouchMouseController(view: skView) { [weak self] in self?.gameScene }
-        touchMouse?.addSurface(trackpad)
+        touchMouse?.addSurface(trackpad.touchArea)
+        trackpad.onButton = { [weak self] button, pressed in
+            self?.touchMouse?.setButton(button, pressed: pressed)
+        }
 
         let panel = controlPanel.view!
         virtualPad.translatesAutoresizingMaskIntoConstraints = false
@@ -1254,9 +1256,13 @@ final class GameViewController: UIViewController {
         if !isPad {
             virtualPad.releaseAll()
         }
-        // The trackpad needs room of its own: its side of the fold, or below the screen.
+        // The mouse buttons belong to the dedicated trackpad, never the screen overlay.
         let hasTrackpadRoom = isSplit || (isUprightInnerDisplay && stacksControlsBelowScreen)
-        trackpad.isHidden = surface != .trackpad || !hasTrackpadRoom
+        let showTrackpad = surface == .trackpad && hasTrackpadRoom
+        if !isPad && !trackpad.isHidden && !showTrackpad {
+            touchMouse?.cancelInput()
+        }
+        trackpad.isHidden = !showTrackpad
         soundMonitor.isHidden = surface != .sound
         // ボタンには「切り替え先」を表示する
         let symbol = isPad ? "cursorarrow" : "gamecontroller"
@@ -1463,6 +1469,7 @@ final class GameViewController: UIViewController {
         // Re-enable the idle timer so the device can sleep normally
         // whenever this app is not the active foreground app.
         UIApplication.shared.isIdleTimerDisabled = false
+        touchMouse?.cancelInput()
         gameScene?.applicationWillResignActive()
     }
 
