@@ -1380,14 +1380,100 @@ final class GameViewController: UIViewController {
         if missing.contains("CGROM.DAT") {
             message += "\nCGROM.DAT が無いときは、選ばずに進めると端末のフォントから文字を作って起動します。あとから CGROM.DAT を置けばそちらを使います。"
         }
+        if missing.contains("IPLROM.DAT") {
+            message += "\nIPLROM.DAT が無いときは、シャープが無償公開した IPL-ROM を配布サイトから取得できます。"
+        }
         message += "\nXEiJ の統合 ROM（1 MiB）なら IPLROM.DAT または XEIJROM.DAT の 1 ファイルだけで起動できます。\n保存先：「MPX68K for iOS」→「MPX68K」"
         let alert = UIAlertController(title: "ROM ファイルが必要です", message: message, preferredStyle: .alert)
         alert.addAction(UIAlertAction(title: "ROM ファイルを選択…", style: .default) { [weak self] _ in
             self?.presentROMPicker(missing, completion: completion)
         })
+        if missing.contains("IPLROM.DAT") {
+            alert.addAction(UIAlertAction(title: "配布サイトから IPL-ROM を取得…", style: .default) { [weak self] _ in
+                self?.confirmIPLROMDownload(missing, completion: completion)
+            })
+        }
         alert.addAction(UIAlertAction(title: canStartWithoutPicking() ? "内蔵フォントで起動" : "キャンセル",
                                       style: .cancel) { [weak self] _ in
             self?.finishROMPrompt(completion)
+        })
+        present(alert, animated: true)
+    }
+
+    // MARK: - Downloading Sharp's free-release IPL-ROM
+
+    private func confirmIPLROMDownload(_ missing: [String], completion: @escaping (Bool) -> Void) {
+        let alert = UIAlertController(
+            title: "IPL-ROM を取得",
+            message: "X68000 LIBRARY（retropc.net）から、シャープが無償公開した X68000 EXPERT の IPL-ROM 1.0（\(SharpIPLROMDownload.archiveName)、約 67 KB）をダウンロードします。\n配布サイトは暗号化通信に対応していないため、取得後に内容を照合し、一致したときだけ使います。\n保存の前に許諾条件を表示します。",
+            preferredStyle: .alert)
+        alert.addAction(UIAlertAction(title: "ダウンロード", style: .default) { [weak self] _ in
+            self?.downloadIPLROM(missing, completion: completion)
+        })
+        alert.addAction(UIAlertAction(title: "戻る", style: .cancel) { [weak self] _ in
+            self?.promptForMissingROMFiles(missing, completion: completion)
+        })
+        present(alert, animated: true)
+    }
+
+    private func downloadIPLROM(_ missing: [String], completion: @escaping (Bool) -> Void) {
+        let progress = UIAlertController(title: "ダウンロード中…", message: nil, preferredStyle: .alert)
+        present(progress, animated: true)
+        Task { @MainActor [weak self] in
+            let result: Result<SharpIPLROMDownload.Package, Error>
+            do {
+                result = .success(try await SharpIPLROMDownload.download())
+            } catch {
+                result = .failure(error)
+            }
+            progress.dismiss(animated: true) {
+                guard let self else { return }
+                switch result {
+                case .success(let package):
+                    self.presentIPLROMTerms(package, missing: missing, completion: completion)
+                case .failure(let error):
+                    self.showIPLROMDownloadProblem(error, missing: missing, completion: completion)
+                }
+            }
+        }
+    }
+
+    /// Shows the licence from the archive; the ROM is saved only on agreement.
+    private func presentIPLROMTerms(_ package: SharpIPLROMDownload.Package, missing: [String],
+                                    completion: @escaping (Bool) -> Void) {
+        let terms = IPLROMTermsViewController(terms: package.terms)
+        terms.onDecision = { [weak self] agreed in
+            guard let self else { return }
+            self.dismiss(animated: true) {
+                guard agreed else {
+                    self.promptForMissingROMFiles(missing, completion: completion)
+                    return
+                }
+                guard let fileSystem = self.gameScene?.fileSystem else {
+                    completion(false)
+                    return
+                }
+                do {
+                    try fileSystem.installDownloadedIPLROM(package)
+                } catch {
+                    self.showIPLROMDownloadProblem(error, missing: missing, completion: completion)
+                    return
+                }
+                // CGROM.DAT may still be missing: ask for it the usual way.
+                self.promptForMissingROMFiles(fileSystem.missingROMFilenames(), completion: completion)
+            }
+        }
+        let navigation = UINavigationController(rootViewController: terms)
+        navigation.modalPresentationStyle = .formSheet
+        navigation.isModalInPresentation = true
+        present(navigation, animated: true)
+    }
+
+    private func showIPLROMDownloadProblem(_ error: Error, missing: [String], completion: @escaping (Bool) -> Void) {
+        let alert = UIAlertController(title: "IPL-ROM を取得できませんでした",
+                                      message: error.localizedDescription, preferredStyle: .alert)
+        alert.addAction(UIAlertAction(title: "OK", style: .default) { [weak self] _ in
+            self?.promptForMissingROMFiles(missing, completion: completion)
         })
         present(alert, animated: true)
     }
@@ -1649,5 +1735,71 @@ private final class OverlayContainerViewController: UIViewController {
             view.addSubview(child.view)
             child.didMove(toParent: self)
         }
+    }
+}
+
+// MARK: - IPL-ROM licence
+
+/// Shows 許諾条件.txt from Sharp's archive with agree / decline buttons.
+private final class IPLROMTermsViewController: UIViewController {
+    private let terms: String
+    var onDecision: ((Bool) -> Void)?
+
+    init(terms: String) {
+        self.terms = terms
+        super.init(nibName: nil, bundle: nil)
+    }
+
+    required init?(coder: NSCoder) { fatalError("init(coder:) is not used") }
+
+    override func viewDidLoad() {
+        super.viewDidLoad()
+        title = "許諾条件"
+        view.backgroundColor = .systemBackground
+
+        let note = UILabel()
+        note.text = "IPL-ROM の配布に添付されている許諾条件です。シャープ X シリーズとそのエミュレータでの使用に限られ、有償での配布はできません。同意すると MPX68K フォルダに IPLROM.DAT と許諾条件を保存します。"
+        note.font = .preferredFont(forTextStyle: .footnote)
+        note.textColor = .secondaryLabel
+        note.numberOfLines = 0
+
+        // The licence is hard-wrapped at about 76 columns; keep its lines and
+        // scroll sideways rather than re-wrapping them mid-sentence.
+        let text = UILabel()
+        text.text = terms
+        text.numberOfLines = 0
+        text.font = .monospacedSystemFont(ofSize: 13, weight: .regular)
+        text.translatesAutoresizingMaskIntoConstraints = false
+
+        let scroll = UIScrollView()
+        scroll.backgroundColor = .secondarySystemBackground
+        scroll.layer.cornerRadius = 8
+        scroll.addSubview(text)
+        let content = scroll.contentLayoutGuide
+        NSLayoutConstraint.activate([
+            text.topAnchor.constraint(equalTo: content.topAnchor, constant: 12),
+            text.bottomAnchor.constraint(equalTo: content.bottomAnchor, constant: -12),
+            text.leadingAnchor.constraint(equalTo: content.leadingAnchor, constant: 12),
+            text.trailingAnchor.constraint(equalTo: content.trailingAnchor, constant: -12),
+        ])
+
+        let stack = UIStackView(arrangedSubviews: [note, scroll])
+        stack.axis = .vertical
+        stack.spacing = 12
+        stack.translatesAutoresizingMaskIntoConstraints = false
+        view.addSubview(stack)
+        let guide = view.layoutMarginsGuide
+        NSLayoutConstraint.activate([
+            stack.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor, constant: 12),
+            stack.bottomAnchor.constraint(equalTo: view.safeAreaLayoutGuide.bottomAnchor, constant: -12),
+            stack.leadingAnchor.constraint(equalTo: guide.leadingAnchor),
+            stack.trailingAnchor.constraint(equalTo: guide.trailingAnchor),
+        ])
+
+        navigationItem.leftBarButtonItem = UIBarButtonItem(
+            title: "同意しない", primaryAction: UIAction { [weak self] _ in self?.onDecision?(false) })
+        navigationItem.rightBarButtonItem = UIBarButtonItem(
+            title: "同意して保存", primaryAction: UIAction { [weak self] _ in self?.onDecision?(true) })
+        navigationItem.rightBarButtonItem?.style = .done
     }
 }

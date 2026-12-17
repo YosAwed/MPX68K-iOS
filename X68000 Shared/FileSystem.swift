@@ -2439,6 +2439,23 @@ class FileSystem {
     func acceptGeneratedCGROM() {
         UserDefaults.standard.set(true, forKey: FileSystem.generatedCGROMAcceptedKey)
     }
+
+    /// Saves the IPL-ROM downloaded by SharpIPLROMDownload as IPLROM.DAT,
+    /// with its licence next to it. Refuses to replace an existing
+    /// IPLROM.DAT (for example an unusable 1 MiB image the user may want).
+    func installDownloadedIPLROM(_ package: SharpIPLROMDownload.Package) throws {
+        guard let destination = getDocumentsPath("IPLROM.DAT"),
+              let termsURL = getDocumentsPath(SharpIPLROMDownload.termsFilename) else {
+            throw SharpIPLROMDownload.Failure.cannotSave
+        }
+        if FileManager.default.fileExists(atPath: destination.path) {
+            throw SharpIPLROMDownload.Failure.alreadyInstalled
+        }
+        try package.iplROM.write(to: destination, options: .atomic)
+        try? package.terms.data(using: .utf8)?.write(to: termsURL, options: .atomic)
+        FileSystem.clearFileSearchCache()
+        infoLog("Installed the downloaded IPL-ROM 1.0 as \(destination.path)", category: .fileSystem)
+    }
     #endif
 
     /// A split ROM file counts as present only when it can stand in for its
