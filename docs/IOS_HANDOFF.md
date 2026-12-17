@@ -1,6 +1,6 @@
 # MPX68K for iOS — 開発引き継ぎメモ
 
-最終更新: 2026-10-26（2026-09-25 に Mac mini への移行用に作成。2026-10-26 に自宅の Mac mini で続けるために更新）
+2026-12-17 に [内部 TestFlight](#内部-testflight) の準備手順を追記。配布候補は `master` をベースにする。ブランチ状況と Mac 移行用のメモは 2026-10-26 時点。
 
 詳細な経緯と設計は `docs/IOS_PORT_PLAN.md` を参照。このファイルは「新しい Mac で続きを始める」ための手順と現状のまとめ。
 
@@ -11,15 +11,15 @@ git clone https://github.com/YosAwed/MPX68K-iOS.git
 cd MPX68K-iOS
 git remote add upstream https://github.com/YosAwed/MPX68K.git   # macOS 版
 git fetch upstream
-git switch ios/cyberstick-hinge                                # 作業中のブランチ（ios/module-lcd の上。マージ後は master）
+git switch master
 python3 tools/generate_ios_project.py                           # iOS プロジェクトを再生成（差分が出なければ OK）
 open "MPX68K iOS.xcodeproj"
 ```
 
-- **Xcode**: ビルドは Xcode 27.1 だけを使う（iOS 27.0 SDK は使わない。27.0 でもビルドは通るが、iPhone Duo の
+- **Xcode**: ビルドは Xcode 27.1 以降を使う（iOS 27.0 SDK は使わない。27.0 でもビルドは通るが、iPhone Duo の
   `UIArrangementViewController`・`UIHingeInteraction` のコードが `#if canImport` で丸ごと外れ、半開きでも全画面のままになる。
-  アプリの `Info.plist` の `DTSDKName` が `iphonesimulator27.1` か確かめられる）。iPhone Duo（全画面表示・`UIArrangementViewController`・`UIHingeInteraction`）の確認には
-  **Xcode 27.1** と **iOS 27.1 シミュレータランタイム** が必要。現在の Mac では `/Applications/Xcode.app` が 27.1（27A9275）なので、
+  アプリの `Info.plist` の `DTSDKName` で SDK のバージョンを確かめられる）。iPhone Duo（全画面表示・`UIArrangementViewController`・`UIHingeInteraction`）の確認には
+  **Xcode 27.1 以降** と **iOS 27.1 以降のシミュレータランタイム** が必要。2026-12-17 の作業環境では `/Applications/Xcode.app` が 27.2、既定の SDK が 27.0 なので、
   コマンドラインでは `DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer` を付ける。ランタイムがなければ
   `xcodebuild -downloadPlatform iOS -buildVersion 27.1`（約 7.9 GB）で入れ、
   `xcrun simctl create "iPhone Duo" com.apple.CoreSimulator.SimDeviceType.iPhone-Duo com.apple.CoreSimulator.SimRuntime.iOS-27-1` で作る。
@@ -57,13 +57,47 @@ open "MPX68K iOS.xcodeproj"
 
 1. `ios/module-lcd` を `master` へマージ。続けて `ios/cyberstick-hinge` を Xcode でビルドし、`sim-media/cyberstick.xdf`
    （`tools/cyberstick-test` でビルド）を起動して、ヒンジの姿勢でスロットルが変わることを確かめてマージ。
-2. TestFlight 準備: バンドル ID が仮の `NANKIN.MPX68K-iOS`（`tools/generate_ios_project.py` の `PRODUCT_BUNDLE_IDENTIFIER`）。Team は `DQR9HH7KUY`。
+2. 初回アップロードの前に、下記の「内部 TestFlight」で Bundle ID と署名を確認する。
 3. 実機（iPhone Duo）でのみ確認できる項目:
    - ヒンジ連動の CRT 電源演出（閉じ 50° / 開き 70° のしきい値、速さ）
    - 姿勢変更のクロスフェード（シミュレータは開閉が段階的で確かめにくい）
    - タッチマウスの感度
    - 画面サイズ変更時の重さ（Debug ビルドは c68k 以外が最適化なしで重い。Release での体感も要確認。エミュレーションはメインスレッド）
 4. 任意: キー配列・F キー等の macOS 側残課題（`IOS_PORT_PLAN.md` 参照。F キーは macOS 側で意図的に別処理なので対応不要）。
+
+### 内部 TestFlight
+
+初回候補は `1.0 (2)`。Team `DQR9HH7KUY`、Bundle ID `NANKIN.MPX68K-iOS` は既存の設定を維持している。
+Apple Developer 側は下記の配布署名でチームと App ID を確認した。App Store Connect には macOS 版（`NANKIN.X68000`）とは別のアプリ「MPX68K for iOS」（Apple ID 6848495903、SKU `awed-x68000-ios-v1`）として登録した。
+初回アップロード後は [Bundle ID を変更できない](https://developer.apple.com/help/app-store-connect/reference/app-information/app-and-compliance-information)。
+変更が必要なら `tools/generate_ios_project.py` の設定を更新し、プロジェクトを再生成する。
+
+#### 2026-12-17 の実機確認
+
+- Xcode 27.2、`iphoneos27.2` で `build/MPX68K-iOS-2.xcarchive` を作成。開発署名の検証、実行ファイルと dSYM の UUID の一致、マニフェストとライセンス文書の同梱を確認した。同日、このアーカイブを内部テスト専用で App Store Connect に送信し、内部グループ「開発者」（自動配信あり、テスターは Account Holder のみ）で `1.0 (2)` がテスト中になった。次の送信はビルド番号 3 以降を使う。
+- 同じアーカイブを Xcode の Cloud Managed Apple Distribution で再署名し、`build/MPX68K-iOS-2-internal/MPX68K.ipa` に書き出した。署名検証に成功し、`TFInternalTestingOnly = true`、`get-task-allow = false`、App Store 用プロファイルのアプリ ID とマニフェストを照合した。再度ローカルに書き出す場合は、同じディレクトリの `ExportOptions.plist`（`destination = export`）と新しい出力先を使う。
+- このアーカイブの `MPX68K.app` で iPhone Duo の `1.0 (1)` を上書き更新。内側画面の上段に Human68k のデスクトップ、下段にトラックパッドと左右ボタンが表示された。更新前後の ROM・ディスク等 45 件はファイル名一覧が一致した。内容の照合はしていない。
+- 実機で内側を撮影するときは `xcrun devicectl device info displays --device <UDID>` で `active: true` の `uniqueId` を調べ、`device capture screenshot` の `--display-unique-id` に指定する。既定の外側画面は消灯時に黒く写る。
+
+#### クラウドの Astra Ultra への引き継ぎ
+
+- iOS 27.1 以降の SDK で Debug / Release をビルドし、コアのテストも実施する。初回の ROM 選択、FDD / HDD の起動、入力、回転、音声と復帰を確認する。ROM とディスクは同梱せず、利用できる実機や正規のテストデータがない項目は未確認とする。
+- 再作成が必要な場合は署名環境がある Mac で次のように実行する。引数は未使用のビルド番号で、プロジェクトの既定値は書き換えない。アーカイブを上書きせず、Apple への送信も行わない。
+
+```sh
+sh tools/release/archive_ios.sh 3
+```
+
+- `build/MPX68K-iOS-<番号>.xcarchive` の署名、同梱文書、プライバシーマニフェストと ROM・ディスク候補の有無をスクリプトで確認する。Organizer で Validate App を行い、Privacy Report も確認する。
+- 設定保存、ファイル情報の参照、MIDI の時間計算を `PrivacyInfo.xcprivacy` に申告している。非免除暗号化は、現状の SHA-1 / SHA-256 がデータ照合用で、RS-232C が TLS なしの TCP を使うことを踏まえ `ITSAppUsesNonExemptEncryption = NO` とした。依存ライブラリや通信方式の変更時に再確認する。
+- 第三者への配布前に、同梱した通知文書に加えて、配布ビルドに対応するソースの提供方法と各ライセンス条件との整合性を確認する。
+
+#### 送信時
+
+送信の指示があるときだけ、Organizer の Distribute App で [TestFlight Internal Only](https://developer.apple.com/help/app-store-connect/test-a-beta-version/add-internal-testers/) を選ぶ。
+CLI の場合は `xcodebuild -exportArchive` の `-exportOptionsPlist` に `tools/release/TestFlightInternalOnly.plist` を指定すると **その場でアップロードされる**。
+この設定はビルド番号を維持し、シンボルを送信する。内部専用ビルドを外部テストやストア公開には転用できない。
+最初は自分だけの内部グループに手動で追加し、端末の重要なディスクイメージは事前にバックアップする。
 
 ### iPad 実機でのテスト
 
