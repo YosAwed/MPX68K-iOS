@@ -987,7 +987,7 @@ class FileSystem {
             return
         }
         #if os(iOS)
-        let todayText = "Put IPLROM.DAT + CGROM.DAT or one 1 MiB XEiJ image (IPLROM.DAT or XEIJROM.DAT) here.\nDisk images and SRAM.DAT (save data) are also stored here."
+        let todayText = "Put IPLROM.DAT (and optionally CGROM.DAT) or one 1 MiB XEiJ image (IPLROM.DAT or XEIJROM.DAT) here.\nWithout CGROM.DAT the app draws its own font from the system fonts.\nDisk images and SRAM.DAT (save data) are also stored here."
         #else
         let todayText = "MPX68K is ready. Put CGROM.DAT, IPLROM.DAT, and disk images here.\nSRAM.DAT (save data) is also saved in this directory."
         #endif
@@ -2411,9 +2411,35 @@ class FileSystem {
         #if os(iOS)
         if let image = unifiedROMURL(), UnifiedROM.isUsableImage(at: image) { return [] }
         #endif
+        #if os(iOS)
+        // CGROM.DAT is asked for until the user once goes on without it;
+        // from then on GeneratedCGROM stands in whenever it is missing.
+        var required = ["IPLROM.DAT"]
+        if !UserDefaults.standard.bool(forKey: FileSystem.generatedCGROMAcceptedKey) {
+            required.append("CGROM.DAT")
+        }
+        #else
         let required = ["IPLROM.DAT", "CGROM.DAT"]
+        #endif
         return required.filter { !hasSplitROM($0) }
     }
+
+    #if os(iOS)
+    static let generatedCGROMAcceptedKey = "UseGeneratedCGROM"
+
+    /// The ROM files the emulator cannot start without. CGROM.DAT is not one:
+    /// GeneratedCGROM replaces it.
+    func missingRequiredROMFilenames() -> [String] {
+        if let image = unifiedROMURL(), UnifiedROM.isUsableImage(at: image) { return [] }
+        return ["IPLROM.DAT"].filter { !hasSplitROM($0) }
+    }
+
+    /// Records that the user goes on without CGROM.DAT, so the ROM prompt
+    /// stops asking for it. A CGROM.DAT added later is still used.
+    func acceptGeneratedCGROM() {
+        UserDefaults.standard.set(true, forKey: FileSystem.generatedCGROMAcceptedKey)
+    }
+    #endif
 
     /// A split ROM file counts as present only when it can stand in for its
     /// part. On iOS a 1 MiB IPLROM.DAT is a unified image, not a split IPL:
@@ -2441,10 +2467,17 @@ class FileSystem {
         }
         #endif
         var imported: Set<String> = []
+        #if os(iOS)
+        // CGROM.DAT is never required on iOS, but take one the user picks
+        // alongside IPLROM.DAT: it replaces the generated font.
+        let acceptedSet = requiredSet.union(["CGROM.DAT"])
+        #else
+        let acceptedSet = requiredSet
+        #endif
 
         for url in urls {
             let filename = url.lastPathComponent.uppercased()
-            guard requiredSet.contains(filename) else { continue }
+            guard acceptedSet.contains(filename) else { continue }
             _ = try X68Security.validateROMFile(url)
 
             guard let destination = getDocumentsPath(filename) else {
@@ -2469,11 +2502,15 @@ class FileSystem {
         infoLog("==== Load CGROM ====", category: .fileSystem)
         #if os(iOS)
         if cgromLoadedFromUnifiedROM { return true }
-        #endif
+        guard let url = findFileInDocuments("CGROM.DAT") else {
+            return loadGeneratedCGROM()
+        }
+        #else
         guard let url = findFileInDocuments("CGROM.DAT") else {
             errorLog("CRITICAL: CGROM.DAT not found - emulator cannot start", category: .fileSystem)
             return false
         }
+        #endif
         
         do {
             let data: Data = try Data(contentsOf: url)
@@ -2496,6 +2533,22 @@ class FileSystem {
         }
     }
     
+    #if os(iOS)
+    /// Loads the font image GeneratedCGROM draws from the system fonts.
+    private func loadGeneratedCGROM() -> Bool {
+        guard let p = X68000_GetCGROMPointer() else {
+            errorLog("Failed to get CGROM pointer", category: .fileSystem)
+            return false
+        }
+        let start = Date()
+        let data = GeneratedCGROM.image()
+        data.copyBytes(to: p, count: min(data.count, GeneratedCGROM.size))
+        infoLog(String(format: "CGROM.DAT not found - using the generated font (%.2f s)",
+                       Date().timeIntervalSince(start)), category: .fileSystem)
+        return true
+    }
+    #endif
+
     // MARK: - ROM Validation Helpers
 
     /// IPLROM.DAT / IPLROM0.DAT の内容を検証する。
@@ -2560,12 +2613,12 @@ class FileSystem {
                 // A broken unified image must not block a complete split pair.
                 // The broken image may itself be a 1 MiB IPLROM.DAT, which is
                 // not a split IPL, so require the 128 KiB size here.
+                // CGROM.DAT may be missing: loadCGROM then generates one.
                 guard let splitIPL = findFileInDocuments("IPLROM.DAT"),
-                      UnifiedROM.isSplitIPLSize(at: splitIPL),
-                      findFileInDocuments("CGROM.DAT") != nil else {
+                      UnifiedROM.isSplitIPLSize(at: splitIPL) else {
                     return .failure(error)
                 }
-                warningLog("Unified ROM \(image.lastPathComponent) is unusable (\(error.localizedDescription)); falling back to split IPLROM.DAT/CGROM.DAT", category: .fileSystem)
+                warningLog("Unified ROM \(image.lastPathComponent) is unusable (\(error.localizedDescription)); falling back to split IPLROM.DAT", category: .fileSystem)
             }
         }
         #endif
