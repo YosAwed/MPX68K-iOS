@@ -33,7 +33,7 @@ MMDSP 風の OPM（YM2151）と ADPCM のモニターです。FM 8 チャンネ�
 ## 動作環境
 
 - **iOS / iPadOS 17.0 以降**の iPhone / iPad（arm64）。iPhone Duo の姿勢別レイアウトとヒンジの機能は **iOS 27.1 以降**。
-- ソースからビルドするには **Xcode 27.1** の入った Mac（[ソースからのビルド](#ソースからのビルド)を参照）。
+- ソースからビルドするには **Xcode 27.1 以降**の入った Mac（[ソースからのビルド](#ソースからのビルド)を参照）。
 - X68000 の純正システム ROM。このリポジトリには含まれていません。
 
 ## ROM とディスクイメージの用意
@@ -87,11 +87,11 @@ MT-32 の ROM は内容で判別するので、ファイル名は問いません
    cd MPX68K-iOS
    ```
 
-2. **Xcode 27.1** で `MPX68K iOS.xcodeproj` を開きます。
+2. **Xcode 27.1 以降**で `MPX68K iOS.xcodeproj` を開きます。
 3. **MPX68K iOS** スキームと、iPhone / iPad のシミュレータまたは接続した実機を選びます。
 4. ビルドして実行します。実機に入れるには Apple Developer アカウントでの署名が必要な場合があります。
 
-ビルドには Xcode 27.1（iOS 27.1 SDK）だけを使ってください。iOS 27.0 SDK でもエラーなくビルドできますが、iPhone Duo の配置とヒンジのコードが外れ、半開きでも全画面のままになります。`xcode-select` が別の Xcode を指している場合は、コマンドラインで `DEVELOPER_DIR` を指定します。
+ビルドには iOS 27.1 以降の SDK を使ってください。iOS 27.0 SDK でもエラーなくビルドできますが、iPhone Duo の配置とヒンジのコードが外れ、半開きでも全画面のままになります。先に `sh tools/check_ios_build_env.sh` を実行すれば、SDK が足りているかを「成功したビルド」ではなく明示的に確認できます。`xcode-select` が別の Xcode を指している場合は、コマンドラインで `DEVELOPER_DIR` を指定します。
 
 ```bash
 DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer xcodebuild \
@@ -116,6 +116,8 @@ make -C tests/sc55
 `swiftc` があれば `make -C tests/core` で XEiJ 統合 ROM も合成データで検証します。単独で実行するには `sh tests/xeijrom/run-host-tests.sh` を使います。
 
 `tests/mt32` と `tests/sc55` には実 ROM で確かめる `rom` ターゲットもあります（例: `make -C tests/mt32 rom ROM_DIR=...`）。
+
+コアテストの一部（`test_scc_rs232c`）は loopback TCP で待ち受けます。待ち受けソケットを禁止するサンドボックス環境では、その部分だけが落ちて他は通ります。これはコアの退行ではなく環境の制限として扱ってください。GitHub Actions（`.github/workflows/build.yml`）では、このホスト側テスト、生成済み iOS プロジェクトの鮮度確認、iOS アプリのビルドを実行します。macOS 版は別リポで開発しているため、ここではビルドしません。
 
 ## ディレクトリ構成
 

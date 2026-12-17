@@ -1,6 +1,8 @@
 # MPX68K Software Architecture
 
-This document describes the software architecture of MPX68K, a Sharp X68000 emulator for macOS. (The former iOS target was removed in August 2025; the shared/platform split in the source layout is a legacy of that era.)
+This repository is **MPX68K for iOS**, developed as a separate line from the macOS repository (upstream `YosAwed/MPX68K`) because the iOS requirements — touch input, iPhone Duo postures, and the iOS sandbox — differ substantially. The macOS target is not built here; `X68000.xcodeproj` and `X68000 macOS/` remain only as the generation source for `MPX68K iOS.xcodeproj` (see `tools/generate_ios_project.py`) and as a reference for the shared core.
+
+This document describes the shared emulation core and Swift layer inherited from upstream. Where a diagram below says "macOS App", read it as the platform UI layer; in this repository that layer is `X68000 iOS/`. For the iOS-specific design and current status, see `README.md`, `docs/IOS_PORT_PLAN.md`, and `docs/IOS_HANDOFF.md`.
 
 ## Overall System Architecture
 

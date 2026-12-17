@@ -34,7 +34,7 @@ An MMDSP-style monitor of the OPM (YM2151) and ADPCM: for each of the eight FM c
 
 - iPhone or iPad running **iOS/iPadOS 17.0 or later**. The iPhone Duo posture layouts and hinge features need **iOS 27.1 or later**.
 - An arm64 iPhone or iPad.
-- To build from source: a Mac with **Xcode 27.1** (see [Build from source](#build-from-source)).
+- To build from source: a Mac with **Xcode 27.1 or later** (see [Build from source](#build-from-source)).
 - Original X68000 system ROM files. They are not included in this repository.
 
 ## Set up ROMs and disk images
@@ -88,11 +88,11 @@ As on real hardware, the X68000 starts with the main memory size stored in SRAM 
    cd MPX68K-iOS
    ```
 
-2. Open `MPX68K iOS.xcodeproj` in **Xcode 27.1**.
+2. Open `MPX68K iOS.xcodeproj` in **Xcode 27.1 or later**.
 3. Select the **MPX68K iOS** scheme and an iPhone or iPad simulator, or a connected device.
 4. Build and run. Installing on a physical device may require signing with your Apple Developer account.
 
-Build only with Xcode 27.1 and the iOS 27.1 SDK. The iOS 27.0 SDK builds without errors but leaves out the iPhone Duo arrangement and hinge code, so the app stays full screen when the device is partially folded. If `xcode-select` points at another Xcode, set `DEVELOPER_DIR` on the command line:
+Build with an iOS 27.1 SDK or later. The iOS 27.0 SDK builds without errors but leaves out the iPhone Duo arrangement and hinge code, so the app stays full screen when the device is partially folded. Run `sh tools/check_ios_build_env.sh` first to verify the SDK instead of finding out from a "successful" build. If `xcode-select` points at another Xcode, set `DEVELOPER_DIR` on the command line:
 
 ```bash
 DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer xcodebuild \
@@ -117,6 +117,8 @@ make -C tests/sc55
 When `swiftc` is available, `make -C tests/core` also runs the synthetic XEiJ image checks. To run them alone, use `sh tests/xeijrom/run-host-tests.sh`.
 
 `tests/mt32` and `tests/sc55` also have a `rom` target for checks with real ROM files (for example `make -C tests/mt32 rom ROM_DIR=...`).
+
+One group of core tests (`test_scc_rs232c`) listens on loopback TCP. In sandboxed environments that forbid listening sockets those cases fail while the rest passes; treat that as an environment limit, not a core regression. GitHub Actions (`.github/workflows/build.yml`) runs these host tests, verifies the generated iOS project is up to date, and builds the iOS app; the macOS target is developed in its own repository and is not built here.
 
 ## Project structure
 

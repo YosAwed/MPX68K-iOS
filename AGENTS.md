@@ -9,10 +9,12 @@
 - `build/`: Generated archives/packages; do not edit by hand. See `README.md` and `ARCHITECTURE.md` for deeper context.
 
 ## Build, Test, and Development Commands
-- Open in Xcode: `open X68000.xcodeproj` (primary workflow; run the “X68000 macOS” scheme with ⌘R).
-- Build dependency: `xcodebuild -project c68k/c68k.xcodeproj -scheme "c68k" -configuration Debug`.
-- Debug build: `xcodebuild -project X68000.xcodeproj -scheme "X68000 macOS" -configuration Debug build`.
-- Release/archiving: adjust `-configuration Release` or add `archive` as needed.
+- This repository is the iOS port, developed separately from the macOS repository. The macOS target is not built here; `X68000.xcodeproj` is kept only as the source that `tools/generate_ios_project.py` generates `MPX68K iOS.xcodeproj` from. Do not edit the generated iOS project by hand — rerun the generator after adding or removing sources.
+- Verify the toolchain first: `sh tools/check_ios_build_env.sh` (requires an iOS 27.1+ SDK; older SDKs build but silently drop the iPhone Duo code).
+- Open in Xcode: `open "MPX68K iOS.xcodeproj"` (scheme `MPX68K iOS`).
+- Debug build: `xcodebuild -project "MPX68K iOS.xcodeproj" -scheme "MPX68K iOS" -configuration Debug -destination 'generic/platform=iOS Simulator' build`.
+- Host-side core tests (no Xcode or ROMs needed): `make -C tests/core`, `make -C tests/mt32`, `make -C tests/sc55`.
+- CI (`.github/workflows/build.yml`) runs the host tests, checks the generated project is fresh, and builds the iOS app. Note: GitHub Actions is currently disabled in the repository settings, so run these locally before merging.
 
 ## Coding Style & Naming Conventions
 - Swift/C/C++ all use 4‑space indentation, no tabs; match surrounding style and avoid mass reformatting.
@@ -21,7 +23,7 @@
 - Use `X68Logger` (`debugLog("…", category: .input)`) instead of raw `print`/`NSLog`.
 
 ## Testing Guidelines
-- There is currently no dedicated automated test target; always build Debug and Release and run the app to exercise core flows (boot, FDD/HDD load, input, rotation).
+- There is currently no iOS UI test target; the automated coverage is the host-side core tests above. Always build Debug and Release and run the app to exercise core flows (boot, FDD/HDD load, input, rotation).
 - When adding tests, use XCTest targets, name suites `*Tests`, and group them logically by feature (e.g., FileSystem, security, input).
 - Keep tests deterministic and independent of ROM content paths; document any special setup in the PR description.
 
