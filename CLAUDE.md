@@ -6,63 +6,65 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 MPX68K is a Sharp X68000 computer emulator based on the px68k emulator core. The project bridges low-level C emulation code with modern Swift UI frameworks using SpriteKit.
 
-**This repository (MPX68K-iOS) is the iOS / iPadOS / iPhone Duo port.** It carries the macOS app from upstream (YosAwed/MPX68K) plus the iOS app in `X68000 iOS/`, built from the generated `MPX68K iOS.xcodeproj` (scheme `MPX68K iOS`). Before working on the iOS side, read `docs/IOS_HANDOFF.md` (setup on a new Mac, branch state, next steps, iPhone Duo simulator notes, ROM/disk files to carry over) and `docs/IOS_PORT_PLAN.md` (design history and what was verified). The macOS notes below still apply to the shared core and the macOS target.
+**This repository (MPX68K-iOS) is the iOS / iPadOS / iPhone Duo version, developed separately from the macOS repository (upstream `YosAwed/MPX68K`).** The macOS target is not built here: `X68000.xcodeproj` and `X68000 macOS/` remain only as the source that `tools/generate_ios_project.py` generates `MPX68K iOS.xcodeproj` from, and as a reference for the shared core. The iOS app lives in `X68000 iOS/` (scheme `MPX68K iOS`). Before working on it, read `docs/IOS_HANDOFF.md` (setup on a new Mac, branch state, next steps, iPhone Duo simulator notes, ROM/disk files to carry over) and `docs/IOS_PORT_PLAN.md` (design history and what was verified). `README.md`, `AGENTS.md` and `ARCHITECTURE.md` describe the same setup; keep them consistent with this file.
 
 ## Build Commands
 
-### Building the Project
+### Building the iOS app
+Use an **iOS 27.1 SDK or later** (Xcode 27.1 or later). The iOS 27.0 SDK builds without errors but silently drops the iPhone Duo arrangement / hinge code behind `#if canImport(UIKit.UIArrangementViewController)`. `xcode-select` may point at an older Xcode, so set `DEVELOPER_DIR`.
+
 ```bash
-# Open in Xcode (primary build method)
-open X68000.xcodeproj
+# Check the SDK first: fails loudly on an SDK older than 27.1
+sh tools/check_ios_build_env.sh
 
-# List available schemes and targets
-xcodebuild -list -project X68000.xcodeproj
+# Open in Xcode
+open "MPX68K iOS.xcodeproj"
 
-# Build the iOS app with Xcode 27.1 only (never the iOS 27.0 SDK: it silently drops the iPhone Duo
-# arrangement / hinge code behind `#if canImport(UIKit.UIArrangementViewController)`). xcode-select may
-# still point at an old Xcode, so always set DEVELOPER_DIR; see docs/IOS_HANDOFF.md
+# Command-line build (simulator)
 DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer xcodebuild -project "MPX68K iOS.xcodeproj" -scheme "MPX68K iOS" -configuration Debug -destination 'generic/platform=iOS Simulator' build
-
-# Build macOS version
-xcodebuild -project X68000.xcodeproj -scheme "X68000 macOS" -configuration Debug
-xcodebuild -project X68000.xcodeproj -scheme "X68000 macOS" -configuration Release
-
-# Clean build artifacts
-xcodebuild clean -project X68000.xcodeproj -scheme "X68000 macOS"
 ```
+
+### Regenerating the project
+Do not edit `MPX68K iOS.xcodeproj` by hand. It is generated, and CI fails if it is out of date:
+```bash
+python3 tools/generate_ios_project.py
+```
+- Shared sources (Swift, C, C++) come from the macOS target's source list in `X68000.xcodeproj`. To add or remove one, change that target, then rerun the generator.
+- iOS-only sources and resources are listed in `IOS_SOURCES` / `IOS_RESOURCES` in the generator.
+- The c68k CPU core (`c68k.c`, `c68kexec.c`) is compiled directly into the iOS target. There is no separate static library to build first.
 
 ### Running Tests
-Host-side unit tests for the C emulation core live in `tests/core/` and run
-on any platform with a C compiler (no Xcode required). CI runs them on Linux:
+Host-side unit tests live in `tests/` and run on any platform with a C compiler (no Xcode or ROMs required):
 ```bash
 make -C tests/core
+make -C tests/mt32
+make -C tests/sc55
 ```
+The loopback TCP cases in `test_scc_rs232c` fail in sandboxes that forbid listening sockets. Treat that as an environment limit, not a regression.
 
-### Dependencies
-The project has a critical dependency on the c68k CPU emulator that must be built first:
-```bash
-# Build C68K static library (required dependency)
-# The macOS app links against libc68k_mac_DEBUG.a / libc68k_mac.a,
-# which are produced by the "c68k mac" scheme (the plain "c68k" scheme is legacy)
-xcodebuild -project c68k/c68k.xcodeproj -scheme "c68k mac" -configuration Debug
-```
+### CI
+`.github/workflows/build.yml` runs the host tests on Linux, checks that the generated project is up to date, and builds the iOS app when the runner has an iOS 27.1+ SDK. Without one, it skips the build with a warning.
+
+### Test boot disks
+`tools/*-test/` contain self-booting XDF test disks (`./build.sh`, needs m68k binutils, e.g. `PREFIX=m68k-elf-`). The built `.xdf` files are committed. They are the only disk images allowed in the repository: `.gitignore` excludes every other ROM and disk image in any letter case.
 
 ## Architecture
 
 ### Design Pattern
-The project keeps a shared core separated from the platform presentation layer (a layout inherited from the former iOS/macOS dual-target era):
-- **X68000 Shared/**: Business logic and emulation core
-- **X68000 macOS/**: macOS-specific UI, menu integration, and window management
-- **c68k/**: Independent M68000 CPU emulator built as static library
+The project keeps a shared core separated from the platform presentation layer:
+- **X68000 Shared/**: Business logic and emulation core, shared with the macOS repository
+- **X68000 iOS/**: iOS UI (view controllers, virtual pad, keyboard, iPhone Duo panels, RS-232C link)
+- **X68000 macOS/**: Kept only as the project-generation source and reference; not built here
+- **c68k/**: M68000 CPU emulator sources (compiled into the iOS target)
 
 ### Core Components
 - **GameScene.swift**: Main SpriteKit-based emulation viewport and input handling
-- **FileSystem.swift**: Document-based file management with iCloud integration
+- **FileSystem.swift**: Document-based file management and ROM/disk discovery
 - **AudioStream.swift**: AVFoundation bridge for C++ audio output
 - **X68JoyCard.swift**: Virtual joycard with cross-platform input support
 - **px68k/**: Complete X68000 hardware emulation written in C/C++
-  - `x68k/`: Hardware components (FDC, SCSI, ADPCM, graphics, CRTC)
-  - `m68000/`: M68000 CPU wrapper using C68K static library
+  - `x68k/`: Hardware components (FDC, SCSI, ADPCM, graphics, CRTC, SCC)
+  - `m68000/`: M68000 CPU wrapper using C68K
   - `fmgen/`: FM sound synthesis engine (C++)
   - `x11/`: Platform abstraction and main emulation loop
 
@@ -70,30 +72,20 @@ The project keeps a shared core separated from the platform presentation layer (
 - **Swift**: UI frameworks, file system, audio bridge, input management
 - **C**: Core emulation engine (CPU, hardware peripherals, timing)
 - **C++**: FM sound synthesis (fmgen), some emulation components
-- **Bridging**: Platform-specific bridging headers expose C APIs to Swift
-- **Static Linking**: C68K CPU emulator built as separate static library
+- **Bridging**: The bridging header (`X68000 Shared/px68k/fmgen/X68000 macOS-Bridging-Header.h`, name inherited from upstream) exposes C APIs to Swift
 
 ### Key Frameworks
 - **SpriteKit**: Hardware-accelerated rendering and scene management
-- **GameplayKit**: GameController integration for external controllers
+- **GameplayKit / GameController**: External controller support
 - **AVFoundation**: Audio processing and output via AudioStream
+- **Network**: RS-232C cross-cable link between devices (`RS232CLink.swift`)
 - **UniformTypeIdentifiers**: Custom UTI declarations for X68000 file formats
-- **CloudKit**: iCloud document synchronization (`iCloud.GOROman.X68000.1`)
+- The iOS target has no iCloud entitlement; the iCloud code in `FileSystem.swift` is inherited from upstream and unused here
 
 ### Document Architecture
-- **File Format Support**: .dim, .xdf, .2hd, .d88 (floppy), .hdf, .hdm (hard disk)
-- **Multi-Location Search**: Documents, Inbox, legacy paths for ROM discovery
-- **Security-Scoped Resources**: Proper sandboxed file access on macOS
-- **ROM Management**: Flexible loading from embedded or external ROM files
-
-## Platform Implementation
-
-### macOS Platform
-- **Native Menu Integration**: File menu with FDD/HDD loading/ejecting shortcuts
-- **Window Management**: Standard macOS document-based app architecture
-- **Keyboard/Mouse Input**: Full support for traditional input methods
-- **Drag & Drop**: Multi-file support with automatic drive assignment
-- **Screen Rotation**: 90-degree rotation support for vertical games (tate mode)
+- **File Format Support**: .dim, .xdf, .2hd, .d88 (floppy), .hdf, .hdm, .hds (hard disk)
+- **ROMs and disks**: Live in the app's `Documents/MPX68K` folder on the device (see README "Set up ROMs and disk images"). They are never committed.
+- **ROM Loading**: Multi-path search for CGROM.DAT/IPLROM.DAT, plus the XEiJ unified ROM; MT-32 and SC-55 ROMs are recognised by content
 
 ## Development Guidelines
 
@@ -103,21 +95,13 @@ The project keeps a shared core separated from the platform presentation layer (
 - Use `@objc` annotations for Swift functions called from C
 - Memory management across Swift-C boundary requires careful attention
 
-### Build Dependencies
-- **Critical**: C68K static library must be built before main project
-- The main project fails to build without libc68k.a dependency
-- Clean builds require rebuilding both c68k and main project
-
-### File System Architecture
-- **ROM Loading**: Multi-path search strategy for CGROM.DAT/IPLROM.DAT
-- **Document Model**: All disk images managed through document-based architecture
-- **Security**: Sandboxed file access with security-scoped resources on macOS
-- **iCloud**: Ubiquitous container integration with automatic downloading
+### Shared core
+- `X68000 Shared/` is also used by the macOS repository. Keep core changes platform-neutral, and guard iOS-only code with `TARGET_IOS` (C) or `#if os(iOS)` (Swift).
 
 ### Audio System
 - **AudioStream Class**: Bridges C++ fmgen sound synthesis to AVFoundation
 - **Real-time Audio**: Low-latency audio processing for accurate emulation
 
 ### Input Handling
-- **Unified Input**: Single input system supports keyboard, mouse, and gamepad
+- **Unified Input**: Touch (virtual pad, on-screen keyboard, touch mouse), hardware keyboard, and game controllers
 - **Joycard Emulation**: Virtual joycard provides a consistent controller interface
