@@ -48,7 +48,12 @@ IOS_SOURCES = [
 ]
 IOS_RESOURCES = [
     f"{IOS_DIR}/Assets.xcassets",
+    f"{IOS_DIR}/PrivacyInfo.xcprivacy",
     "Settings.bundle",
+    "ATTRIBUTION.md",
+    "LICENSES/GPL-2.0.txt",
+    "LICENSES/ThirdPartyNotices.txt",
+    "X68000 Shared/MT32/COPYING.LESSER.txt",
 ]
 IOS_VARIANT_RESOURCES = [
     f"{IOS_DIR}/Base.lproj/LaunchScreen.storyboard",
@@ -72,6 +77,7 @@ FILE_TYPES = {
     ".h": "sourcecode.c.h",
     ".hpp": "sourcecode.cpp.h",
     ".inc": "text",
+    ".md": "net.daringfireball.markdown",
     ".png": "image.png",
     ".sks": "file.sks",
     ".txt": "text",
@@ -80,6 +86,7 @@ FILE_TYPES = {
     ".bundle": "wrapper.plug-in",
     ".storyboard": "file.storyboard",
     ".xcconfig": "text.xcconfig",
+    ".xcprivacy": "text.xml",
 }
 
 
