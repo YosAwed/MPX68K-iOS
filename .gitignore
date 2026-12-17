@@ -152,3 +152,6 @@ sc55_waverom3.bin
 *.hdm
 *.hdf
 *.hds
+# Exception: the self-booting test disks built from tools/*-test/*.s contain
+# only our own code, so keep them in the repository for use on any machine.
+!tools/*-test/*.xdf
