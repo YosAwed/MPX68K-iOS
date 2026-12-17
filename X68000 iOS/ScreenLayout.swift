@@ -286,30 +286,73 @@ final class PassThroughView: UIView {
     }
 }
 
-/// Trackpad surface shown in the control panel when it has its own side of the fold.
-final class TrackpadSurfaceView: UIView {
+/// Only the movement area receives gestures. A finger on either button must not
+/// count as a second touch on the pad while dragging.
+final class TrackpadSurfaceView: UIStackView {
+    let touchArea = UIView()
+    var onButton: ((TouchMouseController.Button, Bool) -> Void)?
+
     override init(frame: CGRect) {
         super.init(frame: frame)
-        backgroundColor = UIColor.white.withAlphaComponent(0.06)
-        layer.cornerRadius = 20
-        layer.borderWidth = 1
-        layer.borderColor = UIColor.white.withAlphaComponent(0.2).cgColor
+        axis = .vertical
+        spacing = 8
+        touchArea.backgroundColor = UIColor.white.withAlphaComponent(0.06)
+        touchArea.layer.cornerRadius = 20
+        touchArea.layer.borderWidth = 1
+        touchArea.layer.borderColor = UIColor.white.withAlphaComponent(0.2).cgColor
+        touchArea.isAccessibilityElement = true
+        touchArea.accessibilityLabel = "トラックパッド"
+        addArrangedSubview(touchArea)
 
         let label = UILabel()
-        label.text = "トラックパッド"
+        label.text = "TRACKPAD"
         label.font = .preferredFont(forTextStyle: .footnote)
         label.textColor = UIColor.white.withAlphaComponent(0.4)
         label.translatesAutoresizingMaskIntoConstraints = false
-        addSubview(label)
+        touchArea.addSubview(label)
         NSLayoutConstraint.activate([
-            label.centerXAnchor.constraint(equalTo: centerXAnchor),
-            label.centerYAnchor.constraint(equalTo: centerYAnchor),
+            label.centerXAnchor.constraint(equalTo: touchArea.centerXAnchor),
+            label.centerYAnchor.constraint(equalTo: touchArea.centerYAnchor),
         ])
-        isAccessibilityElement = true
-        accessibilityLabel = "トラックパッド"
+
+        let buttons = UIStackView(arrangedSubviews: [
+            makeButton(.left, title: "LEFT", accessibilityLabel: "左クリック"),
+            makeButton(.right, title: "RIGHT", accessibilityLabel: "右クリック"),
+        ])
+        buttons.distribution = .fillEqually
+        buttons.spacing = 8
+        buttons.heightAnchor.constraint(equalToConstant: 44).isActive = true
+        addArrangedSubview(buttons)
     }
 
-    required init?(coder: NSCoder) {
+    required init(coder: NSCoder) {
         fatalError("init(coder:) has not been implemented")
+    }
+
+    private func makeButton(_ button: TouchMouseController.Button, title: String, accessibilityLabel: String) -> UIButton {
+        let control = ClickButton(type: .system)
+        control.isExclusiveTouch = false
+        control.setTitle(title, for: .normal)
+        control.accessibilityLabel = accessibilityLabel
+        control.titleLabel?.font = .systemFont(ofSize: 14, weight: .semibold)
+        control.tintColor = UIColor.white.withAlphaComponent(0.9)
+        control.backgroundColor = UIColor(white: 0.16, alpha: 0.94)
+        control.layer.cornerRadius = 12
+        control.addAction(UIAction { [weak self] _ in
+            self?.onButton?(button, true)
+        }, for: .touchDown)
+        control.addAction(UIAction { [weak self] _ in
+            self?.onButton?(button, false)
+        }, for: [.touchUpInside, .touchUpOutside, .touchCancel])
+        return control
+    }
+
+    private final class ClickButton: UIButton {
+        override func accessibilityActivate() -> Bool {
+            // VoiceOver activation has no separate finger-down event.
+            sendActions(for: .touchDown)
+            sendActions(for: .touchUpInside)
+            return true
+        }
     }
 }

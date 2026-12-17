@@ -4,7 +4,8 @@
 //
 //  Trackpad-style mouse on top of the SKView:
 //  - one-finger drag moves the X68000 mouse (relative)
-//  - tap = left click, two-finger tap = right click
+//  - tap = left click, two fingers hold the right button while moving
+//  - hold either on-screen button and move with another finger to drag
 //  - press and hold, then drag = left-button drag
 //  - pointer hover (iPad trackpad / Apple Pencil) moves the mouse
 //
@@ -17,18 +18,28 @@ import SpriteKit
 
 final class TouchMouseController: NSObject, UIGestureRecognizerDelegate {
 
+    enum Button: Int {
+        case left = 0
+        case right = 1
+    }
+
     private weak var view: SKView?
     private let sceneProvider: () -> GameScene?
 
     private var recognizers: [UIGestureRecognizer] = []
     private var lastPanTranslation: CGPoint = .zero
     private var lastHoverLocation: CGPoint?
-    private var isDragging = false
+    private var heldButtons: Set<Button> = []
+    private var drag: (gesture: UILongPressGestureRecognizer, button: Button)?
 
     var isEnabled: Bool = true {
         didSet {
-            recognizers.forEach { $0.isEnabled = isEnabled }
-            if !isEnabled { endDrag() }
+            guard isEnabled != oldValue else { return }
+            if isEnabled {
+                recognizers.forEach { $0.isEnabled = true }
+            } else {
+                cancelInput()
+            }
         }
     }
 
@@ -42,23 +53,30 @@ final class TouchMouseController: NSObject, UIGestureRecognizerDelegate {
 
     /// Adds the trackpad gestures to another view (e.g. a trackpad panel).
     func addSurface(_ surface: UIView) {
+        surface.isMultipleTouchEnabled = true
         let pan = UIPanGestureRecognizer(target: self, action: #selector(handlePan(_:)))
-        pan.maximumNumberOfTouches = 1
+        pan.maximumNumberOfTouches = 2
         pan.delegate = self
 
         let tap = UITapGestureRecognizer(target: self, action: #selector(handleTap(_:)))
         tap.numberOfTouchesRequired = 1
+        tap.delegate = self
 
-        let twoFingerTap = UITapGestureRecognizer(target: self, action: #selector(handleTwoFingerTap(_:)))
-        twoFingerTap.numberOfTouchesRequired = 2
+        let leftPress = UILongPressGestureRecognizer(target: self, action: #selector(handlePress(_:)))
+        leftPress.minimumPressDuration = 0.35
+        leftPress.delegate = self
 
-        let longPress = UILongPressGestureRecognizer(target: self, action: #selector(handleLongPress(_:)))
-        longPress.minimumPressDuration = 0.35
-        longPress.delegate = self
+        // VisualShell tracks menu selection while the right button is down.
+        // Start on the second finger's arrival, before either finger lifts.
+        let rightPress = UILongPressGestureRecognizer(target: self, action: #selector(handlePress(_:)))
+        rightPress.numberOfTouchesRequired = 2
+        rightPress.minimumPressDuration = 0
+        rightPress.delegate = self
+        tap.require(toFail: rightPress)
 
         let hover = UIHoverGestureRecognizer(target: self, action: #selector(handleHover(_:)))
 
-        for recognizer in [pan, tap, twoFingerTap, longPress, hover] as [UIGestureRecognizer] {
+        for recognizer in [pan, tap, leftPress, rightPress, hover] as [UIGestureRecognizer] {
             // Let the scene keep receiving touches (CRT overlay etc.)
             recognizer.cancelsTouchesInView = false
             recognizer.isEnabled = isEnabled
@@ -93,16 +111,33 @@ final class TouchMouseController: NSObject, UIGestureRecognizerDelegate {
         mouse.addDeltas(delta.x * scale, -delta.y * scale)
     }
 
-    private func click(_ button: Int) {
-        guard let mouse else { return }
-        mouse.Click(button, true)
-        mouse.Click(button, false)
+    func setButton(_ button: Button, pressed: Bool) {
+        if pressed {
+            guard isEnabled, heldButtons.insert(button).inserted else { return }
+        } else {
+            guard heldButtons.remove(button) != nil else { return }
+        }
+        // A gesture and a physical press on the same button may overlap.
+        if drag?.button != button {
+            mouse?.Click(button.rawValue, pressed)
+        }
+    }
+
+    func cancelInput() {
+        recognizers.forEach { $0.isEnabled = false }
+        endDrag()
+        for button in heldButtons {
+            mouse?.Click(button.rawValue, false)
+        }
+        heldButtons.removeAll()
+        lastHoverLocation = nil
+        if isEnabled { recognizers.forEach { $0.isEnabled = true } }
     }
 
     private func endDrag() {
-        guard isDragging else { return }
-        isDragging = false
-        mouse?.Click(0, false)
+        guard let button = drag?.button else { return }
+        drag = nil
+        if !heldButtons.contains(button) { mouse?.Click(button.rawValue, false) }
     }
 
     // MARK: - Gestures
@@ -122,23 +157,21 @@ final class TouchMouseController: NSObject, UIGestureRecognizerDelegate {
     }
 
     @objc private func handleTap(_ gesture: UITapGestureRecognizer) {
-        guard gesture.state == .recognized else { return }
-        click(0)
+        guard gesture.state == .recognized, heldButtons.isEmpty, drag == nil, let mouse else { return }
+        mouse.Click(Button.left.rawValue, true)
+        mouse.Click(Button.left.rawValue, false)
     }
 
-    @objc private func handleTwoFingerTap(_ gesture: UITapGestureRecognizer) {
-        guard gesture.state == .recognized else { return }
-        click(1)
-    }
-
-    @objc private func handleLongPress(_ gesture: UILongPressGestureRecognizer) {
+    @objc private func handlePress(_ gesture: UILongPressGestureRecognizer) {
         switch gesture.state {
         case .began:
-            isDragging = true
-            mouse?.Click(0, true)
+            guard heldButtons.isEmpty, drag == nil else { return }
+            let button: Button = gesture.numberOfTouchesRequired == 2 ? .right : .left
+            drag = (gesture, button)
+            mouse?.Click(button.rawValue, true)
             UIImpactFeedbackGenerator(style: .light).impactOccurred()
         case .ended, .cancelled, .failed:
-            endDrag()
+            if gesture === drag?.gesture { endDrag() }
         default:
             break
         }
@@ -160,6 +193,11 @@ final class TouchMouseController: NSObject, UIGestureRecognizerDelegate {
     }
 
     // MARK: - UIGestureRecognizerDelegate
+
+    func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
+        // A finger placed on the pad during a button hold is only for movement.
+        heldButtons.isEmpty || gestureRecognizer is UIPanGestureRecognizer
+    }
 
     func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer,
                            shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer) -> Bool {

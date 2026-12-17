@@ -74,7 +74,8 @@ As on real hardware, the X68000 starts with the main memory size stored in SRAM 
 ## Controls
 
 - **Virtual joystick:** 8-way movement and A/B buttons. The D-pad can also be configured to send cursor keys.
-- **Touch mouse:** drag one finger to move the pointer, tap for the left button, tap with two fingers for the right button, and press and drag to hold the left button. Hover input is available with supported iPad pointing devices.
+- **Touch mouse** gestures work on the screen and trackpad. Slide one finger to move the pointer, tap to left-click, or press and hold before moving to drag with the left button. Tap with two fingers to right-click. To select a VisualShell menu item, touch with two fingers to open the menu, slide to the item, and lift both fingers. Hover input is available with supported iPad pointing devices.
+- **LEFT and RIGHT** appear only below the dedicated TRACKPAD area. Hold either button and slide another finger across the pad or screen to drag. Screen gestures remain available without the trackpad unless the virtual joystick is visible.
 - **On-screen keyboard:** a JIS-layout X68000 keyboard with function, editing, cursor, and modifier keys.
 - **Hardware keyboard and game controller:** connect a compatible device and use it as an alternative to touch controls.
 - **CYBER STICK:** the stick and triggers A/B come from the virtual pad or a game controller; on iPhone Duo the throttle follows the hinge, and a THROTTLE indicator appears briefly when it changes. Other devices keep the throttle centered.
