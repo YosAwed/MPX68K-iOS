@@ -10,6 +10,7 @@
  *   -watch HEXADDR -log file   log the 8 longwords there whenever they change
  *   -linkfd FD       RS-232C cable over an already connected socket
  *   -fps R           pace frames in real time (default: as fast as possible)
+ *   -mhz N           CPU clock passed to X68000_Update (default 10; the app uses 24)
  *   -delay MS -jitter MS   hold outgoing cable bytes (order kept)
  *   -cut F N         pull the cable at frame F for N frames
  */
@@ -55,6 +56,7 @@ int main(int argc, char **argv)
     const char *rom = NULL, *xdf = NULL, *joyfile = NULL, *tag = "A", *logpath = NULL;
     int frames = 600, linkfd = -1, cutat = -1, cutlen = 0;
     double fps = 0, delay = 0, jitter = 0;
+    long mhz = 10;
     unsigned seed = 1; int randfrom = -1;
     char *shots[64]; int shotf[64], nshots = 0;
     unsigned watch = 0;
@@ -65,6 +67,7 @@ int main(int argc, char **argv)
         else if (!strcmp(argv[i], "-joy")) joyfile = argv[++i];
         else if (!strcmp(argv[i], "-linkfd")) linkfd = atoi(argv[++i]);
         else if (!strcmp(argv[i], "-fps")) fps = atof(argv[++i]);
+        else if (!strcmp(argv[i], "-mhz")) mhz = atol(argv[++i]);
         else if (!strcmp(argv[i], "-delay")) delay = atof(argv[++i]);
         else if (!strcmp(argv[i], "-jitter")) jitter = atof(argv[++i]);
         else if (!strcmp(argv[i], "-seed")) seed = atoi(argv[++i]);
@@ -123,7 +126,7 @@ int main(int argc, char **argv)
             }
             while ((n = read(linkfd, buf, sizeof buf)) > 0) if (!cut) SCC_LinkFeed(buf, n);
         }
-        X68000_Update(10, 0);
+        X68000_Update(mhz, 0);
         Draw_DrawFlag = 1;
         if (watch && log) {
             static unsigned last[8]; unsigned cur[8]; int ch = 0;

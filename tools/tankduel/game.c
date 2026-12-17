@@ -32,7 +32,9 @@ typedef long s32;
 #define PAL(b, i)     R16(0xe82200 + (b) * 32 + (i) * 2)
 #define SPR(n, w)     R16(0xeb0000 + (n) * 8 + (w) * 2)
 #define BGREG(o)      R16(0xeb0800 + (o))
-#define PCG           ((volatile u8 *)0xeb8000)
+/* The sprite controller takes word writes: a byte write can land on both
+   halves of the word, so PCG data goes out 16 bits at a time. */
+#define PCG           ((volatile u16 *)0xeb8000)
 #define BGMAP(x, y)   R16(0xebc000 + ((y) * 64 + (x)) * 2)
 #define GPIP          R8(0xe88001)
 #define JOY1          R8(0xe9a001)
@@ -98,8 +100,10 @@ static void video_init(void)
 static void load_patterns(void)
 {
     u32 i;
-    for (i = 0; i < NUM_SPRITES * 128UL; i++) PCG[i] = sprite_data[i];
-    for (i = 0; i < NUM_TILES * 32UL; i++) PCG[TILE_BASE * 32UL + i] = tile_data[i];
+    for (i = 0; i < NUM_SPRITES * 64UL; i++)
+        PCG[i] = (u16)(sprite_data[i * 2] << 8) | sprite_data[i * 2 + 1];
+    for (i = 0; i < NUM_TILES * 16UL; i++)
+        PCG[TILE_BASE * 16UL + i] = (u16)(tile_data[i * 2] << 8) | tile_data[i * 2 + 1];
 }
 
 enum { PB_BG = 1, PB_P1 = 2, PB_P2 = 3, PB_FX = 4, PB_BLUE = 5, PB_RED = 6, PB_YELLOW = 7, PB_GREY = 8 };
