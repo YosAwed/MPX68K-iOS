@@ -107,6 +107,10 @@
 				COMPILER_FLAGS = "-O2";
 			};
 		};
+		21D2922C9F4B40A97A47C8EE = {
+			isa = PBXBuildFile;
+			fileRef = BEA72F74D052D4D588542E80;
+		};
 		22105F212CE5DD2A5FD40500 = {
 			isa = PBXBuildFile;
 			fileRef = 45D6DE07FE676917417C4E1F;
@@ -340,6 +344,10 @@
 				COMPILER_FLAGS = "-O2";
 			};
 		};
+		8FC76C784876BC9CE227612B = {
+			isa = PBXBuildFile;
+			fileRef = 817A19BD2658224F411F31FA;
+		};
 		93FD7C5F9FC45ADFBB30EE2B = {
 			isa = PBXBuildFile;
 			fileRef = 18CFBFED7ED69964CBBD4CF7;
@@ -355,6 +363,10 @@
 		98025E03140DD9207DBE430F = {
 			isa = PBXBuildFile;
 			fileRef = A61D19B4CA01FDC87BC88E4B;
+		};
+		9CA75FA093C7259A1BCEAAE2 = {
+			isa = PBXBuildFile;
+			fileRef = E889809D9FE77656144FB7F8;
 		};
 		A00854CD02F9E4C86058D07C = {
 			isa = PBXBuildFile;
@@ -391,6 +403,10 @@
 		ABCA049909B97E7752C90DF5 = {
 			isa = PBXBuildFile;
 			fileRef = EBBAFFBEB182C31137A78F3B;
+		};
+		B04D996683ADFB2BB108B7CD = {
+			isa = PBXBuildFile;
+			fileRef = 3BDFA7A4625462D8A878E18B;
 		};
 		B12CF5CCAEDFD62C7F663A66 = {
 			isa = PBXBuildFile;
@@ -488,6 +504,10 @@
 			settings = {
 				COMPILER_FLAGS = "-O2";
 			};
+		};
+		D163C10FF279BFEB2B6702BD = {
+			isa = PBXBuildFile;
+			fileRef = 578FE9A3B4494C59959CEE20;
 		};
 		D366539480F8DE26FEC08EBF = {
 			isa = PBXBuildFile;
@@ -857,6 +877,12 @@
 			path = RS232CLink.swift;
 			sourceTree = "<group>";
 		};
+		3BDFA7A4625462D8A878E18B = {
+			isa = PBXFileReference;
+			lastKnownFileType = net.daringfireball.markdown;
+			path = ATTRIBUTION.md;
+			sourceTree = "<group>";
+		};
 		3C9A76FD37E50D7C6CEFA64D = {
 			isa = PBXFileReference;
 			lastKnownFileType = sourcecode.c.c;
@@ -969,6 +995,12 @@
 			isa = PBXFileReference;
 			lastKnownFileType = sourcecode.swift;
 			path = ScreenLayout.swift;
+			sourceTree = "<group>";
+		};
+		578FE9A3B4494C59959CEE20 = {
+			isa = PBXFileReference;
+			lastKnownFileType = text;
+			path = "GPL-2.0.txt";
 			sourceTree = "<group>";
 		};
 		57A48AEB4B28753B374FE15A = {
@@ -1173,6 +1205,12 @@
 			isa = PBXFileReference;
 			lastKnownFileType = sourcecode.cpp.cpp;
 			path = winx68k.cpp;
+			sourceTree = "<group>";
+		};
+		817A19BD2658224F411F31FA = {
+			isa = PBXFileReference;
+			lastKnownFileType = text.xml;
+			path = PrivacyInfo.xcprivacy;
 			sourceTree = "<group>";
 		};
 		8259C381D9D6C50DBE3F1A3A = {
@@ -1391,6 +1429,12 @@
 			path = LA32Ramp.cpp;
 			sourceTree = "<group>";
 		};
+		BEA72F74D052D4D588542E80 = {
+			isa = PBXFileReference;
+			lastKnownFileType = text;
+			path = COPYING.LESSER.txt;
+			sourceTree = "<group>";
+		};
 		BF01AEA5FE83B4BB8F9A2603 = {
 			isa = PBXFileReference;
 			lastKnownFileType = sourcecode.c.h;
@@ -1607,6 +1651,12 @@
 			path = fdd.c;
 			sourceTree = "<group>";
 		};
+		E889809D9FE77656144FB7F8 = {
+			isa = PBXFileReference;
+			lastKnownFileType = text;
+			path = ThirdPartyNotices.txt;
+			sourceTree = "<group>";
+		};
 		EA0FE2142EE64DEFA184A865 = {
 			isa = PBXFileReference;
 			lastKnownFileType = sourcecode.c.c;
@@ -1765,8 +1815,10 @@
 		0BE0A7CE87F8FCCDF41FD4AB = {
 			isa = PBXGroup;
 			children = (
+				3E499068C379D5E8D13E7949,
 				A03E6BEB59CB89458ED40E9D,
 				7D5D612688FC1CA9156E4C0D,
+				3BDFA7A4625462D8A878E18B,
 				EFA6DAB2B57E5C1B700C2E7B,
 				2ED75A21FCA994278A7BA195,
 			);
@@ -1852,6 +1904,15 @@
 			path = fmgen;
 			sourceTree = "<group>";
 		};
+		3E499068C379D5E8D13E7949 = {
+			isa = PBXGroup;
+			children = (
+				578FE9A3B4494C59959CEE20,
+				E889809D9FE77656144FB7F8,
+			);
+			path = LICENSES;
+			sourceTree = "<group>";
+		};
 		3F1136D01814B4E083F9BE01 = {
 			isa = PBXGroup;
 			children = (
@@ -1931,6 +1992,7 @@
 			isa = PBXGroup;
 			children = (
 				3F1136D01814B4E083F9BE01,
+				BEA72F74D052D4D588542E80,
 				C50DB8CC7DCD19F12F6493B7,
 				86E8896718ED598E5269B49F,
 			);
@@ -2050,6 +2112,7 @@
 				692C09CEA95F4C97C95A9697,
 				D4A3AFB2C7978972D1D8D1E3,
 				179FC47979A76904F7B9FA80,
+				817A19BD2658224F411F31FA,
 				3A5054669F627FB59A2F5A1F,
 				2E79DA81FF2955EFAAD698AE,
 				56FA17BEEAAA39C4BDF583C2,
@@ -2138,7 +2201,12 @@
 				5B84404B037761FA96A6E70C,
 				5A33BC9C6411C507410022D0,
 				1DD0C6D3D2CC4BFB53F61BF8,
+				8FC76C784876BC9CE227612B,
 				A5F924FD3391FEB18955CD65,
+				B04D996683ADFB2BB108B7CD,
+				D163C10FF279BFEB2B6702BD,
+				9CA75FA093C7259A1BCEAAE2,
+				21D2922C9F4B40A97A47C8EE,
 				75356C875811E7345CBFFB1D,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
