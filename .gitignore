@@ -133,25 +133,26 @@ tests/core/_test_image.d88
 # Copyrighted ROMs, saved state, and disk images: never commit these.
 # This repository is the iOS port; ROMs and disks live only in the app's
 # Documents/MPX68K folder on device (see README "Set up ROMs and disk images").
-IPLROM.DAT
-CGROM.DAT
-XEIJROM.DAT
-IPLROMCO.DAT
-SCSIEXROM.DAT
-SCSIINROM*.DAT
-SRAM.DAT
-sc55_rom1.bin
-sc55_rom2.bin
-sc55_waverom1.bin
-sc55_waverom2.bin
-sc55_waverom3.bin
-*.dim
-*.xdf
-*.2hd
-*.d88
-*.hdm
-*.hdf
-*.hds
+# The app accepts these names in any letter case, and core.ignorecase may be
+# false, so the patterns spell out both cases.
+[iI][pP][lL][rR][oO][mM].[dD][aA][tT]
+[cC][gG][rR][oO][mM].[dD][aA][tT]
+[xX][eE][iI][jJ][rR][oO][mM].[dD][aA][tT]
+[iI][pP][lL][rR][oO][mM][cC][oO].[dD][aA][tT]
+[sS][cC][sS][iI][eE][xX][rR][oO][mM].[dD][aA][tT]
+[sS][cC][sS][iI][iI][nN][rR][oO][mM]*.[dD][aA][tT]
+[sS][rR][aA][mM].[dD][aA][tT]
+[sS][cC]55_*.[bB][iI][nN]
+# MT-32 ROMs are recognised by content, so any name is possible
+# (MT32_CONTROL.ROM, MT32_PCM.ROM, dated variants...).
+*.[rR][oO][mM]
+*.[dD][iI][mM]
+*.[xX][dD][fF]
+*.2[hH][dD]
+*.[dD]88
+*.[hH][dD][mM]
+*.[hH][dD][fF]
+*.[hH][dD][sS]
 # Exception: the self-booting test disks built from tools/*-test/*.s contain
 # only our own code, so keep them in the repository for use on any machine.
-!tools/*-test/*.xdf
+!tools/*-test/*.[xX][dD][fF]
