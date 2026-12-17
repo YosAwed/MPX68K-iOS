@@ -1,5 +1,10 @@
 name: Build
 
+# This repository is the iOS port (MPX68K for iOS), developed separately
+# from the macOS repository (upstream). The macOS target is not built here;
+# X68000.xcodeproj is kept only as the source that
+# tools/generate_ios_project.py generates the iOS project from.
+
 on:
   push:
     branches: [master]
@@ -11,37 +16,50 @@ jobs:
     name: Core unit tests (Linux)
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Build and run emulation-core tests
         run: make -C tests/core
       - name: Build and run MT-32 bridge tests (no ROMs)
         run: make -C tests/mt32
+      - name: Build and run SC-55 bridge tests (no ROMs)
+        run: make -C tests/sc55
 
-  macos-build:
-    name: macOS app build
-    # X68000.xcodeproj uses project format 90, which requires Xcode 26
+  ios-build:
+    name: iOS app build
+    # Needs an iOS 27.1+ SDK for the iPhone Duo code; older SDKs build
+    # successfully but compile that code out (see tools/check_ios_build_env.sh).
+    # Until the runner image ships that SDK, the build is skipped with a
+    # warning rather than failing every run or producing a Duo-less build.
     runs-on: macos-26
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
+
+      - name: Verify generated iOS project is up to date
+        run: |
+          python3 tools/generate_ios_project.py
+          git diff --exit-code -- "MPX68K iOS.xcodeproj"
 
       - name: Select latest Xcode
         run: |
           sudo xcode-select -s "$(ls -d /Applications/Xcode_*.app | sort -V | tail -1)/Contents/Developer"
           xcodebuild -version
 
-      - name: Build C68K static library (c68k mac scheme)
+      - name: Check for an iOS 27.1+ SDK
+        id: sdk
         run: |
-          xcodebuild -project c68k/c68k.xcodeproj \
-            -scheme "c68k mac" \
-            -configuration Release \
-            SYMROOT="$PWD/c68k/build" \
-            CODE_SIGNING_ALLOWED=NO \
-            build
+          if sh tools/check_ios_build_env.sh; then
+            echo "ok=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "::warning title=iOS build skipped::This runner has no iOS 27.1+ SDK; the app build was skipped (see tools/check_ios_build_env.sh)."
+            echo "ok=false" >> "$GITHUB_OUTPUT"
+          fi
 
-      - name: Build X68000 macOS app
+      - name: Build MPX68K iOS app (simulator, no signing)
+        if: steps.sdk.outputs.ok == 'true'
         run: |
-          xcodebuild -project X68000.xcodeproj \
-            -scheme "X68000 macOS" \
+          xcodebuild -project "MPX68K iOS.xcodeproj" \
+            -scheme "MPX68K iOS" \
             -configuration Release \
+            -destination 'generic/platform=iOS Simulator' \
             CODE_SIGNING_ALLOWED=NO \
             build
