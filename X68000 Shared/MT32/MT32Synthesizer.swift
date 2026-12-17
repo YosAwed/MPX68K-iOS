@@ -36,11 +36,9 @@ struct MT32ROMSet {
 final class MT32Synthesizer: InternalMIDISynthesizer {
     static let shared = MT32Synthesizer()
     private let worker = DispatchQueue(label: "MPX68K.MT32", qos: .userInteractive)
-    private let engine = AVAudioEngine()
-    private let player = AVAudioPlayerNode()
+    private let output: InternalSynthOutput
     // AnalogOutputMode_ACCURATE renders at 48 kHz (X68MT32_SampleRate).
     private let format = AVAudioFormat(standardFormatWithSampleRate: 48000, channels: 2)!
-    private var generation = 0
     private var running = false
     private var pendingMIDI = SC55MIDIEventQueue.forMT32()
     private var bufferClock = InternalSynthBufferClock()
@@ -65,17 +63,16 @@ final class MT32Synthesizer: InternalMIDISynthesizer {
             guard newValue.isFinite else { return }
             let value = min(1.0, max(0.0, newValue))
             UserDefaults.standard.set(value, forKey: "MT32OutputVolume")
-            worker.async { self.engine.mainMixerNode.outputVolume = Float(value) }
+            worker.async { self.output.engine.mainMixerNode.outputVolume = Float(value) }
         }
     }
 
     private init() {
-        engine.attach(player)
-        engine.connect(player, to: engine.mainMixerNode, format: format)
-        engine.mainMixerNode.outputVolume = Float(volume)
+        output = InternalSynthOutput(format: format)
+        output.engine.mainMixerNode.outputVolume = Float(volume)
         #if os(iOS)
         NotificationCenter.default.addObserver(
-            forName: .AVAudioEngineConfigurationChange, object: engine, queue: nil) { [weak self] _ in
+            forName: .AVAudioEngineConfigurationChange, object: output.engine, queue: nil) { [weak self] _ in
             self?.worker.async { self?.restartOutputOnWorker(reason: "configuration change") }
         }
         NotificationCenter.default.addObserver(
@@ -90,18 +87,20 @@ final class MT32Synthesizer: InternalMIDISynthesizer {
     #if os(iOS)
     private func restartOutputOnWorker(reason: String) {
         guard running else { return }
+        output.discardBuffers()
+        guard !output.isPaused else { return }
+        resumeOutputOnWorker()
+        if running { warningLog("MT-32 output restarted (\(reason))", category: .audio) }
+    }
+    #endif
+
+    private func resumeOutputOnWorker() {
         do {
-            if !engine.isRunning { try engine.start() }
-            generation += 1
-            player.stop()
-            for buffer in audioBuffers { scheduleBuffer(buffer, generation: generation) }
-            player.play()
-            warningLog("MT-32 output restarted (\(reason))", category: .audio)
+            try output.play(audioBuffers, schedule: scheduleBuffer)
         } catch {
             fail("MT-32の音声出力を再開できませんでした: \(error.localizedDescription)")
         }
     }
-    #endif
 
     // MARK: - ROM discovery
 
@@ -232,11 +231,9 @@ final class MT32Synthesizer: InternalMIDISynthesizer {
                     }
                     self.audioBuffers = buffers
                 }
-                try self.engine.start()
                 self.running = true
-                for buffer in self.audioBuffers { self.scheduleBuffer(buffer, generation: self.generation) }
+                try self.output.play(self.audioBuffers, schedule: self.scheduleBuffer)
                 guard self.running else { throw Self.failure("MT-32の初期化に失敗しました。") }
-                self.player.play()
                 let description = "\(roms.controlDescription) + \(roms.pcmDescription)"
                 DispatchQueue.main.async {
                     self.loadedROMDescription = description
@@ -252,11 +249,9 @@ final class MT32Synthesizer: InternalMIDISynthesizer {
     func stop() { worker.async { self.stopOnWorker() } }
 
     private func stopOnWorker() {
-        generation += 1
         let wasLoaded = running || X68MT32_SampleRate() != 0
         running = false
-        player.stop()
-        engine.stop()
+        output.stop()
         pendingMIDI = SC55MIDIEventQueue.forMT32()
         if wasLoaded {
             X68MT32_Unload()
@@ -267,22 +262,19 @@ final class MT32Synthesizer: InternalMIDISynthesizer {
     func reset() {
         worker.async {
             guard self.running else { return }
-            self.generation += 1
-            self.player.stop()
+            self.output.discardBuffers()
             self.pendingMIDI = SC55MIDIEventQueue.forMT32()
             guard X68MT32_Reset() else {
                 self.fail("MT-32のリセットに失敗しました。")
                 return
             }
-            for buffer in self.audioBuffers { self.scheduleBuffer(buffer, generation: self.generation) }
-            self.player.play()
+            self.resumeOutputOnWorker()
         }
     }
 
     func setPaused(_ paused: Bool) {
         worker.async {
-            guard self.running else { return }
-            if paused { self.player.pause() } else { self.player.play() }
+            self.output.setPaused(paused, running: self.running, resume: self.resumeOutputOnWorker)
         }
     }
 
@@ -304,7 +296,7 @@ final class MT32Synthesizer: InternalMIDISynthesizer {
     }
 
     private func scheduleBuffer(_ buffer: AVAudioPCMBuffer, generation: Int) {
-        guard running, self.generation == generation,
+        guard running, output.generation == generation,
               let channels = buffer.floatChannelData else { return }
         if clockGeneration != generation {
             // A new buffer chain (start, reset, restart): re-anchor the buffer clock.
@@ -330,7 +322,7 @@ final class MT32Synthesizer: InternalMIDISynthesizer {
             return
         }
         buffer.frameLength = framesPerBuffer
-        player.scheduleBuffer(buffer, completionCallbackType: .dataConsumed) { [weak self] _ in
+        output.player.scheduleBuffer(buffer, completionCallbackType: .dataConsumed) { [weak self] _ in
             guard let self else { return }
             self.worker.async { self.scheduleBuffer(buffer, generation: generation) }
         }

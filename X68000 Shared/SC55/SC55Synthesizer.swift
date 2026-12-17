@@ -125,14 +125,76 @@ struct InternalSynthBufferClock {
     }
 }
 
+/// Both modules drive this from their own serial worker. The app's pause
+/// request survives a stop/start, including a ROM load that finishes late.
+final class InternalSynthOutput {
+    let engine = AVAudioEngine()
+    let player = AVAudioPlayerNode()
+    private(set) var generation = 0
+    private var needsBuffers = true
+
+    init(format: AVAudioFormat) {
+        engine.attach(player)
+        engine.connect(player, to: engine.mainMixerNode, format: format)
+    }
+
+    #if os(iOS)
+    private(set) var isPaused = false
+    #endif
+
+    func setPaused(_ paused: Bool, running: Bool, resume: () -> Void) {
+        #if os(iOS)
+        guard isPaused != paused else { return }
+        isPaused = paused
+        guard running else { return }
+        if paused {
+            player.pause()
+            engine.pause()
+        } else {
+            resume()
+        }
+        #else
+        guard running else { return }
+        if paused { player.pause() } else { player.play() }
+        #endif
+    }
+
+    // A reset or route change invalidates queued audio. Ordinary pauses keep it.
+    func discardBuffers() {
+        generation += 1
+        player.stop()
+        needsBuffers = true
+    }
+
+    func stop() {
+        discardBuffers()
+        engine.stop()
+    }
+
+    func play(_ buffers: [AVAudioPCMBuffer], schedule: (AVAudioPCMBuffer, Int) -> Void) throws {
+        #if os(iOS)
+        guard !isPaused else { return }
+        #endif
+        if !engine.isRunning { try engine.start() }
+        if needsBuffers {
+            let current = generation
+            for buffer in buffers {
+                schedule(buffer, current)
+                // A render failure stops the module synchronously.
+                guard generation == current else { return }
+            }
+            needsBuffers = false
+        }
+        player.play()
+    }
+}
+
 /// One Nuked SC-55 instance; all core and audio scheduling work is serialized.
 final class SC55Synthesizer {
     static let shared = SC55Synthesizer()
     private let worker = DispatchQueue(label: "MPX68K.SC55", qos: .userInteractive)
-    private let engine = AVAudioEngine()
-    private let player = AVAudioPlayerNode()
+    private let output: InternalSynthOutput
     private let format = AVAudioFormat(standardFormatWithSampleRate: 64000, channels: 2)!
-    private var generation = 0
     private var running = false
     private var pendingMIDI = SC55MIDIEventQueue()
     private var clockGeneration = -1
@@ -156,20 +218,19 @@ final class SC55Synthesizer {
             guard newValue.isFinite else { return }
             let value = min(1.0, max(0.0, newValue))
             UserDefaults.standard.set(value, forKey: "SC55OutputVolume")
-            worker.async { self.engine.mainMixerNode.outputVolume = Float(value) }
+            worker.async { self.output.engine.mainMixerNode.outputVolume = Float(value) }
         }
     }
 
     private init() {
-        engine.attach(player)
-        engine.connect(player, to: engine.mainMixerNode, format: format)
-        engine.mainMixerNode.outputVolume = Float(volume)
+        output = InternalSynthOutput(format: format)
+        output.engine.mainMixerNode.outputVolume = Float(volume)
         #if os(iOS)
         // iOS stops the engine on an audio configuration change (the audio session being
         // configured or activated after start, a route change) and on interruptions.
         // Restart output so the SC-55 does not go silent while MIDI keeps being sent.
         NotificationCenter.default.addObserver(
-            forName: .AVAudioEngineConfigurationChange, object: engine, queue: nil) { [weak self] _ in
+            forName: .AVAudioEngineConfigurationChange, object: output.engine, queue: nil) { [weak self] _ in
             self?.worker.async { self?.restartOutputOnWorker(reason: "configuration change") }
         }
         NotificationCenter.default.addObserver(
@@ -184,19 +245,20 @@ final class SC55Synthesizer {
     #if os(iOS)
     private func restartOutputOnWorker(reason: String) {
         guard running else { return }
+        output.discardBuffers()
+        guard !output.isPaused else { return }
+        resumeOutputOnWorker()
+        if running { warningLog("SC-55 output restarted (\(reason))", category: .audio) }
+    }
+    #endif
+
+    private func resumeOutputOnWorker() {
         do {
-            if !engine.isRunning { try engine.start() }
-            // Buffers queued on the stopped player are gone; start a fresh chain.
-            generation += 1
-            player.stop()
-            for buffer in audioBuffers { scheduleBuffer(buffer, generation: generation) }
-            player.play()
-            warningLog("SC-55 output restarted (\(reason))", category: .audio)
+            try output.play(audioBuffers, schedule: scheduleBuffer)
         } catch {
             fail("SC-55の音声出力を再開できませんでした: \(error.localizedDescription)")
         }
     }
-    #endif
 
     static let requiredROMs: [(String, Set<Int>)] = [
         ("sc55_rom1.bin", [0x8000]),
@@ -261,11 +323,9 @@ final class SC55Synthesizer {
                     }
                     self.audioBuffers = buffers
                 }
-                try self.engine.start()
                 self.running = true
-                for buffer in self.audioBuffers { self.scheduleBuffer(buffer, generation: self.generation) }
+                try self.output.play(self.audioBuffers, schedule: self.scheduleBuffer)
                 guard self.running else { throw Self.failure("SC-55の初期化に失敗しました。") }
-                self.player.play()
                 DispatchQueue.main.async { completion(nil) }
             } catch {
                 self.stopOnWorker()
@@ -277,18 +337,15 @@ final class SC55Synthesizer {
     func stop() { worker.async { self.stopOnWorker() } }
 
     private func stopOnWorker() {
-        generation += 1
         running = false
-        player.stop()
-        engine.stop()
+        output.stop()
         pendingMIDI = SC55MIDIEventQueue()
     }
 
     func reset() {
         worker.async {
             guard self.running else { return }
-            self.generation += 1
-            self.player.stop()
+            self.output.discardBuffers()
             self.pendingMIDI = SC55MIDIEventQueue()
             X68SC55_Reset()
             do { try self.warmUpFirmware() }
@@ -296,15 +353,13 @@ final class SC55Synthesizer {
                 self.fail(error.localizedDescription)
                 return
             }
-            for buffer in self.audioBuffers { self.scheduleBuffer(buffer, generation: self.generation) }
-            self.player.play()
+            self.resumeOutputOnWorker()
         }
     }
 
     func setPaused(_ paused: Bool) {
         worker.async {
-            guard self.running else { return }
-            if paused { self.player.pause() } else { self.player.play() }
+            self.output.setPaused(paused, running: self.running, resume: self.resumeOutputOnWorker)
         }
     }
 
@@ -339,7 +394,7 @@ final class SC55Synthesizer {
     }
 
     private func scheduleBuffer(_ buffer: AVAudioPCMBuffer, generation: Int) {
-        guard running, self.generation == generation,
+        guard running, output.generation == generation,
               let channels = buffer.floatChannelData else { return }
         if clockGeneration != generation {
             // A new buffer chain (start, reset, restart): re-anchor the buffer clock.
@@ -360,7 +415,7 @@ final class SC55Synthesizer {
             return
         }
         buffer.frameLength = framesPerBuffer
-        player.scheduleBuffer(buffer, completionCallbackType: .dataConsumed) { [weak self] _ in
+        output.player.scheduleBuffer(buffer, completionCallbackType: .dataConsumed) { [weak self] _ in
             guard let self else { return }
             self.worker.async { self.scheduleBuffer(buffer, generation: generation) }
         }
