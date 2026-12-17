@@ -47,6 +47,8 @@ Choose **one** of these setups:
 
 The picker saves full images as `XEIJROM.DAT` to preserve the split files. `XEIJROM.DAT` takes priority at startup. To switch back, move it out of the ROM folder and restart with the split files.
 
+If you have no `IPLROM.DAT`, the ROM prompt can fetch the IPL-ROM 1.0 that Sharp released free of charge (`X68BIOSE.LZH` from [X68000 LIBRARY](http://retropc.net/x68000/software/sharp/x68bios/)). The app checks the extracted ROM against a fixed SHA-256, shows the licence that comes with it (use on Sharp X-series machines and their emulators only, no paid distribution), and saves `IPLROM.DAT` and the licence only if you agree. The ROM is never bundled with the app.
+
 On first launch, MPX68K prompts you to select any missing ROM files. If you cancel while only `CGROM.DAT` is missing, it starts with the generated font and stops asking for `CGROM.DAT`. You can also copy files in the Files app to:
 
 ```text
