@@ -43,10 +43,11 @@ Choose **one** of these setups:
 
 - An XEiJ full ROM image (1 MiB, 1,048,576 bytes) named `IPLROM.DAT` or `XEIJROM.DAT`. No separate `CGROM.DAT` is needed.
 - The usual `IPLROM.DAT` (128 KiB) and `CGROM.DAT` (768 KiB) pair.
+- `IPLROM.DAT` alone. Without `CGROM.DAT`, MPX68K draws the character font from the fonts on the device (Hiragino and Menlo) on first launch. The layout matches the original ROM; only the glyph shapes differ. Add your own `CGROM.DAT` at any time and it is used instead.
 
 The picker saves full images as `XEIJROM.DAT` to preserve the split files. `XEIJROM.DAT` takes priority at startup. To switch back, move it out of the ROM folder and restart with the split files.
 
-On first launch, MPX68K prompts you to select any missing ROM files. You can also copy files in the Files app to:
+On first launch, MPX68K prompts you to select any missing ROM files. If you cancel while only `CGROM.DAT` is missing, it starts with the generated font and stops asking for `CGROM.DAT`. You can also copy files in the Files app to:
 
 ```text
 On My iPhone (or On My iPad)

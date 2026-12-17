@@ -1376,24 +1376,46 @@ final class GameViewController: UIViewController {
         }
 
         let names = missing.joined(separator: " と ")
-        let alert = UIAlertController(
-            title: "ROM ファイルが必要です",
-            message: "\(names) を選択してください。\nXEiJ の統合 ROM（1 MiB）なら IPLROM.DAT または XEIJROM.DAT の 1 ファイルだけで起動できます。\n保存先：「MPX68K for iOS」→「MPX68K」",
-            preferredStyle: .alert)
+        var message = "\(names) を選択してください。"
+        if missing.contains("CGROM.DAT") {
+            message += "\nCGROM.DAT が無いときは、選ばずに進めると端末のフォントから文字を作って起動します。あとから CGROM.DAT を置けばそちらを使います。"
+        }
+        message += "\nXEiJ の統合 ROM（1 MiB）なら IPLROM.DAT または XEIJROM.DAT の 1 ファイルだけで起動できます。\n保存先：「MPX68K for iOS」→「MPX68K」"
+        let alert = UIAlertController(title: "ROM ファイルが必要です", message: message, preferredStyle: .alert)
         alert.addAction(UIAlertAction(title: "ROM ファイルを選択…", style: .default) { [weak self] _ in
             self?.presentROMPicker(missing, completion: completion)
         })
-        alert.addAction(UIAlertAction(title: "キャンセル", style: .cancel) { _ in
-            completion(false)
+        alert.addAction(UIAlertAction(title: canStartWithoutPicking() ? "内蔵フォントで起動" : "キャンセル",
+                                      style: .cancel) { [weak self] _ in
+            self?.finishROMPrompt(completion)
         })
         present(alert, animated: true)
+    }
+
+    /// True when only CGROM.DAT is missing, which GeneratedCGROM replaces.
+    private func canStartWithoutPicking() -> Bool {
+        gameScene?.fileSystem?.missingRequiredROMFilenames().isEmpty ?? false
+    }
+
+    /// Ends the ROM prompt with what the user has given. When only CGROM.DAT
+    /// is still missing, the emulator starts with the generated font and the
+    /// prompt stops asking for CGROM.DAT.
+    private func finishROMPrompt(_ completion: @escaping (Bool) -> Void) {
+        guard let fileSystem = gameScene?.fileSystem, fileSystem.missingRequiredROMFilenames().isEmpty else {
+            completion(false)
+            return
+        }
+        if !fileSystem.missingROMFilenames().isEmpty {
+            fileSystem.acceptGeneratedCGROM()
+        }
+        completion(true)
     }
 
     private func presentROMPicker(_ missing: [String], completion: @escaping (Bool) -> Void) {
         presentDocumentPicker(contentTypes: [.data], allowsMultipleSelection: true) { [weak self] urls in
             guard let self else { return }
             guard let urls, !urls.isEmpty else {
-                completion(false)
+                self.finishROMPrompt(completion)
                 return
             }
             guard let fileSystem = self.gameScene?.fileSystem else {
@@ -1402,13 +1424,13 @@ final class GameViewController: UIViewController {
             }
             do {
                 _ = try fileSystem.importROMFiles(urls, requiredFilenames: missing)
-                let remaining = fileSystem.missingROMFilenames()
+                let remaining = fileSystem.missingRequiredROMFilenames()
                 if remaining.isEmpty {
-                    completion(true)
+                    self.finishROMPrompt(completion)
                 } else {
                     self.showROMImportProblem(
                         "\(remaining.joined(separator: " と ")) がまだ見つかりません。ファイル名を確認するか、1 MiB の IPLROM.DAT または XEIJROM.DAT を選んでください。",
-                        missing: remaining, completion: completion)
+                        missing: fileSystem.missingROMFilenames(), completion: completion)
                 }
             } catch {
                 self.showROMImportProblem(error.localizedDescription, missing: missing, completion: completion)
@@ -1421,8 +1443,8 @@ final class GameViewController: UIViewController {
         alert.addAction(UIAlertAction(title: "選び直す", style: .default) { [weak self] _ in
             self?.presentROMPicker(missing, completion: completion)
         })
-        alert.addAction(UIAlertAction(title: "キャンセル", style: .cancel) { _ in
-            completion(false)
+        alert.addAction(UIAlertAction(title: "キャンセル", style: .cancel) { [weak self] _ in
+            self?.finishROMPrompt(completion)
         })
         present(alert, animated: true)
     }
