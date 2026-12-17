@@ -116,6 +116,8 @@ class GameScene: SKScene {
     private var fixedStepAccumulator: Double = 0.0
     private var lastUpdateTime: TimeInterval = 0.0
     private var lastSpriteKitUpdateWallTime: TimeInterval = 0.0
+    // iOS can keep delivering ticks after resign-active, even with audio paused.
+    private var pausedForInactivity = false
     private let emulatorHz: Double = 55.45
     // Emulator field period. Starts at the legacy 55.45Hz and then follows
     // the CRTC-derived field rate reported by X68000_GetFrameInfo, so
@@ -1336,12 +1338,10 @@ class GameScene: SKScene {
 
     func applicationWillResignActive() {
         #if os(iOS)
-        // バックグラウンドでもエミュレーションと音声を継続する
-        // （.playback セッション + UIBackgroundModes/audio、設定でオフにできる）。
-        // SpriteKit の update が止まってもフォールバックタイマが
-        // フレーム実行を引き継ぐので、ここで音声を止めない。
-        // 着信などの割り込みは AVAudioSession の interruption 通知側で扱う。
+        // 消音モード用に .playback を使う場合も、バックグラウンド再生が
+        // オフなら音声とフレーム更新を止め、MIDI が溜まるのを防ぐ。
         if !Self.backgroundContinuationEnabled {
+            pausedForInactivity = true
             midiController.setInternalSynthPaused(true)
             audioStream?.pause()
         }
@@ -1353,6 +1353,12 @@ class GameScene: SKScene {
     }
     
     func applicationDidBecomeActive() {
+        #if os(iOS)
+        if pausedForInactivity {
+            pausedForInactivity = false
+            lastSpriteKitUpdateWallTime = CFAbsoluteTimeGetCurrent()
+        }
+        #endif
         // Reset pacing accumulators so returning from pause/background does not
         // run a catch-up burst that inflates audio ring-buffer latency.
         lastUpdateTime = 0.0
@@ -1644,7 +1650,7 @@ class GameScene: SKScene {
             // Fallback emulator tick: only active when SpriteKit update has stalled.
             self.timer = Timer.scheduledTimer(withTimeInterval: self.targetFrameTime, repeats: true) { [weak self = self] _ in
                 guard let self = self else { return }
-                guard self.isEmulatorInitialized else { return }
+                guard self.isEmulatorInitialized, !self.pausedForInactivity else { return }
                 let now = CFAbsoluteTimeGetCurrent()
                 if now - self.lastSpriteKitUpdateWallTime < 0.25 {
                     return
@@ -1708,7 +1714,7 @@ class GameScene: SKScene {
     
     override func update(_ currentTime: TimeInterval) {
         // Safety: Only update if emulator is properly initialized
-        guard isEmulatorInitialized else {
+        guard isEmulatorInitialized, !pausedForInactivity else {
             return
         }
         lastSpriteKitUpdateWallTime = CFAbsoluteTimeGetCurrent()
