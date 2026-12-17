@@ -80,7 +80,7 @@ The project keeps a shared core separated from the platform presentation layer:
 - **AVFoundation**: Audio processing and output via AudioStream
 - **Network**: RS-232C cross-cable link between devices (`RS232CLink.swift`)
 - **UniformTypeIdentifiers**: Custom UTI declarations for X68000 file formats
-- The iOS target has no iCloud entitlement; the iCloud code in `FileSystem.swift` is inherited from upstream and unused here
+- The iOS target has no iCloud container entitlement; files from iCloud Drive arrive through the document picker, which `FileSystem.swift` allows
 
 ### Document Architecture
 - **File Format Support**: .dim, .xdf, .2hd, .d88 (floppy), .hdf, .hdm, .hds (hard disk)
