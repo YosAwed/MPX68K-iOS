@@ -118,7 +118,7 @@ When `swiftc` is available, `make -C tests/core` also runs the synthetic XEiJ im
 
 `tests/mt32` and `tests/sc55` also have a `rom` target for checks with real ROM files (for example `make -C tests/mt32 rom ROM_DIR=...`).
 
-One group of core tests (`test_scc_rs232c`) listens on loopback TCP. In sandboxed environments that forbid listening sockets those cases fail while the rest passes; treat that as an environment limit, not a core regression. GitHub Actions (`.github/workflows/build.yml`) runs these host tests, verifies the generated iOS project is up to date, and builds the iOS app; the macOS target is developed in its own repository and is not built here.
+One group of core tests (`test_scc_rs232c`) listens on loopback TCP. In sandboxed environments that forbid listening sockets those cases fail while the rest passes; treat that as an environment limit, not a core regression. GitHub Actions (`.github/workflows/build.yml`) runs these host tests, verifies the generated iOS project is up to date, and builds the iOS app when the runner has an iOS 27.1+ SDK (otherwise it skips the build with a warning); the macOS target is developed in its own repository and is not built here.
 
 ## Project structure
 

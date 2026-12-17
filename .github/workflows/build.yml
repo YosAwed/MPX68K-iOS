@@ -28,24 +28,34 @@ jobs:
     name: iOS app build
     # Needs an iOS 27.1+ SDK for the iPhone Duo code; older SDKs build
     # successfully but compile that code out (see tools/check_ios_build_env.sh).
+    # Until the runner image ships that SDK, the build is skipped with a
+    # warning rather than failing every run or producing a Duo-less build.
     runs-on: macos-26
     steps:
       - uses: actions/checkout@v4
-
-      - name: Select latest Xcode
-        run: |
-          sudo xcode-select -s "$(ls -d /Applications/Xcode_*.app | sort -V | tail -1)/Contents/Developer"
-          xcodebuild -version
-
-      - name: Verify iOS SDK is 27.1 or later
-        run: sh tools/check_ios_build_env.sh
 
       - name: Verify generated iOS project is up to date
         run: |
           python3 tools/generate_ios_project.py
           git diff --exit-code -- "MPX68K iOS.xcodeproj"
 
+      - name: Select latest Xcode
+        run: |
+          sudo xcode-select -s "$(ls -d /Applications/Xcode_*.app | sort -V | tail -1)/Contents/Developer"
+          xcodebuild -version
+
+      - name: Check for an iOS 27.1+ SDK
+        id: sdk
+        run: |
+          if sh tools/check_ios_build_env.sh; then
+            echo "ok=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "::warning title=iOS build skipped::This runner has no iOS 27.1+ SDK; the app build was skipped (see tools/check_ios_build_env.sh)."
+            echo "ok=false" >> "$GITHUB_OUTPUT"
+          fi
+
       - name: Build MPX68K iOS app (simulator, no signing)
+        if: steps.sdk.outputs.ok == 'true'
         run: |
           xcodebuild -project "MPX68K iOS.xcodeproj" \
             -scheme "MPX68K iOS" \
