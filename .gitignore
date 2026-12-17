@@ -100,6 +100,7 @@ zsrc/
 
 # Local editor / agent state
 .claude/
+.serena/
 
 # Ad-hoc build logs
 build_x86.log
@@ -136,12 +137,14 @@ tests/core/_test_image.d88
 # The app accepts these names in any letter case, and core.ignorecase may be
 # false, so the patterns spell out both cases.
 [iI][pP][lL][rR][oO][mM].[dD][aA][tT]
+[iI][pP][lL][rR][oO][mM]0.[dD][aA][tT]
 [cC][gG][rR][oO][mM].[dD][aA][tT]
 [xX][eE][iI][jJ][rR][oO][mM].[dD][aA][tT]
 [iI][pP][lL][rR][oO][mM][cC][oO].[dD][aA][tT]
 [sS][cC][sS][iI][eE][xX][rR][oO][mM].[dD][aA][tT]
 [sS][cC][sS][iI][iI][nN][rR][oO][mM]*.[dD][aA][tT]
 [sS][rR][aA][mM].[dD][aA][tT]
+[sS][rR][aA][mM].[bB][aA][kK]
 [sS][cC]55_*.[bB][iI][nN]
 # MT-32 ROMs are recognised by content, so any name is possible
 # (MT32_CONTROL.ROM, MT32_PCM.ROM, dated variants...).
@@ -153,6 +156,11 @@ tests/core/_test_image.d88
 *.[hH][dD][mM]
 *.[hH][dD][fF]
 *.[hH][dD][sS]
-# Exception: the self-booting test disks built from tools/*-test/*.s contain
-# only our own code, so keep them in the repository for use on any machine.
-!tools/*-test/*.[xX][dD][fF]
+# Allow only these self-booting test disks built from our assembly sources.
+!/tools/cpu-speed-test/cpuspeedtest.xdf
+!/tools/crt-mode-test/crtmodetest.xdf
+!/tools/cyberstick-test/cyberstick.xdf
+!/tools/interlace-test/interlacetest.xdf
+!/tools/raster-copy-test/rastercopytest.xdf
+!/tools/sprite-buserr-test/spbetest.xdf
+!/tools/sysport-test/sysporttest.xdf
