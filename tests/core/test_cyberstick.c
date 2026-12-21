@@ -83,28 +83,28 @@ static void check_report(const BYTE *n, int count, BYTE y, BYTE x, BYTE z, BYTE 
  * every combination, including the separate and combined A/B triggers. */
 static void check_analog_input(void)
 {
-    BYTE n[12];
-    X68000_Joystick_Set(0, 0);
-    X68000_Joystick_SetThrottle(0, 0x5a);
-    for (unsigned mask = 0; mask < 1024; ++mask) {
-        unsigned individual = mask >> 6;  /* A B A' B' */
-        unsigned other = mask & 63;       /* C D E1 E2 START SELECT */
-        unsigned combined = (individual | (individual >> 2)) & 3;
-        BYTE x = (BYTE)mask, y = (BYTE)(255 - x);
-        X68000_Joystick_SetCyberInput(0, x, y, (individual << 8) | other);
-        read_sharp(n);
-        unsigned word = (n[10] << 8) | (n[0] << 4) | n[1];
-        assert((word ^ 0xfff) == ((individual << 8) | (combined << 6) | other));
-        assert(((n[2] << 4) | n[6]) == y);
-        assert(((n[3] << 4) | n[7]) == x);
-        assert(((n[4] << 4) | n[8]) == 0x5a);
-        assert(n[11] == 0xf);
-    }
-    /* Reconnecting the stick must not restore buttons from the previous mode. */
-    X68000_Joystick_SetCyberStick(0, 0);
-    X68000_Joystick_SetCyberStick(0, 1);
-    read_sharp(n);
-    check_report(n, 12, 128, 128, 0x5a, 3);
+	BYTE n[12];
+	X68000_Joystick_Set(0, 0);
+	X68000_Joystick_SetThrottle(0, 0x5a);
+	for (unsigned mask = 0; mask < 1024; ++mask) {
+		unsigned individual = mask >> 6;  /* A B A' B' */
+		unsigned other = mask & 63;       /* C D E1 E2 START SELECT */
+		unsigned combined = (individual | (individual >> 2)) & 3;
+		BYTE x = (BYTE)mask, y = (BYTE)(255 - x);
+		X68000_Joystick_SetCyberInput(0, x, y, (individual << 8) | other);
+		read_sharp(n);
+		unsigned word = (n[10] << 8) | (n[0] << 4) | n[1];
+		assert((word ^ 0xfff) == ((individual << 8) | (combined << 6) | other));
+		assert(((n[2] << 4) | n[6]) == y);
+		assert(((n[3] << 4) | n[7]) == x);
+		assert(((n[4] << 4) | n[8]) == 0x5a);
+		assert(n[11] == 0xf);
+	}
+	/* Reconnecting the stick must not restore buttons from the previous mode. */
+	X68000_Joystick_SetCyberStick(0, 0);
+	X68000_Joystick_SetCyberStick(0, 1);
+	read_sharp(n);
+	check_report(n, 12, 128, 128, 0x5a, 3);
 }
 
 int main(void)
@@ -160,8 +160,8 @@ int main(void)
 	read_sharp(nib);
 	check_report(nib, 12, 0x00, 0x80, 0x80, 0x03);
 
-    check_analog_input();
-    X68000_Joystick_Set(0, JOY_UP);
+	check_analog_input();
+	X68000_Joystick_Set(0, JOY_UP);
 
 	/* Switching it off returns to the digital joystick (pin 8 low selects the
 	 * ordinary lines; px68k uses pin 8 high for a 6-button pad's extra ones). */

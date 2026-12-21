@@ -212,6 +212,8 @@ final class GameViewController: UIViewController {
             fade.type = .fade
             fade.duration = 0.3
             controlPanel.view.layer.add(fade, forKey: "posture")
+            // The pad is not inside the panel; fade it along with it.
+            virtualPad.layer.add(fade, forKey: "posture")
         }
         isSplit = split
         stacksControlsBelowScreen = !split && isPortrait
@@ -1189,9 +1191,23 @@ final class GameViewController: UIViewController {
 
     // UIArrangementViewController can detach a pane during setup or folding.
     // Convert the laid-out surface instead of constraining across its view hierarchy.
+    // The pad lives outside the panel, so it must not outlive the panel's surface:
+    // while the panel is detached the pad is invisible, takes no touches and holds nothing.
     private func layoutVirtualPad() {
-        guard !virtualPad.isHidden, let panel = controlPanel.viewIfLoaded,
-              panel.window != nil, surfaceArea.owningView != nil else { return }
+        guard !virtualPad.isHidden else { return }
+        guard let panel = controlPanel.viewIfLoaded, panel.window != nil, !panel.isHidden,
+              surfaceArea.owningView != nil else {
+            if virtualPad.isUserInteractionEnabled {
+                virtualPad.releaseAll()
+                virtualPad.isUserInteractionEnabled = false
+                virtualPad.alpha = 0
+            }
+            return
+        }
+        if !virtualPad.isUserInteractionEnabled {
+            virtualPad.isUserInteractionEnabled = true
+            virtualPad.alpha = 1
+        }
         var frame = panel.convert(surfaceArea.layoutFrame, to: view)
         if isBookPosture && usesCyberStick && !padUsesCursorKeys {
             let safe = view.safeAreaLayoutGuide.layoutFrame

@@ -379,8 +379,9 @@ private final class PadButton: UIView {
         self.trigger = trigger
         self.bit = trigger?.rawValue ?? UInt16(bit)
         super.init(frame: .zero)
-        // Each button tracks one finger. Other buttons can be held independently.
-        isMultipleTouchEnabled = false
+        // A CYBER STICK button tracks one finger so its neighbours can be held independently;
+        // the standard A/B and key buttons keep their original multi-touch behaviour.
+        isMultipleTouchEnabled = trigger == nil
         circle.lineWidth = 2
         circle.strokeColor = UIColor.white.withAlphaComponent(0.35).cgColor
         layer.addSublayer(circle)
