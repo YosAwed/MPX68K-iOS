@@ -246,6 +246,10 @@ graph TB
     style X68KInput fill:#fce4ec
 ```
 
+### iOS CYBER STICK
+
+In CYB mode, `VirtualPadView` and the extended gamepad supply two 8-bit axes and ten buttons. `JoyController` combines held buttons and gives a deflected touch stick priority over the physical stick. `GameViewController` supplies the hinge throttle independently. On the falling edge of REQ, `joystick.c` captures the inputs for one report, including both the combined A/B bits and the four independent A, B, A′ and B′ bits read by Sharp’s AJOY.X. Standard joystick and KEY modes keep their existing layouts. In book posture the CYB pad spans both panes so each thumb can reach its controls while adjusting the hinge.
+
 ## Build System Architecture
 
 ```mermaid

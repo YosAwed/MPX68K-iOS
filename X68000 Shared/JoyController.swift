@@ -19,7 +19,89 @@ let  JOY_TRG1 : UInt8 = 0x40
 // 連射用
 let RAPID_FIRE_INTERVAL = 1.0 / 30;   //　連写速度 sec
 
+#if os(iOS)
+struct CyberStickInput: Equatable {
+    // Active-high counterparts of Sharp AJOY.X's individual trigger bits.
+    enum Button: UInt16 {
+        case a = 0x800, b = 0x400, aPrime = 0x200, bPrime = 0x100
+        case c = 0x20, d = 0x10, e1 = 8, e2 = 4, start = 2, select = 1
+    }
+
+    var x: UInt8 = 128
+    var y: UInt8 = 128
+    var buttons: UInt16 = 0
+
+    // Input increases to the right and down. Leave a small dead zone for drift.
+    static func axis(_ value: Float) -> UInt8 {
+        let amount = min(1, max(0, (abs(value) - 0.08) / 0.92))
+        return UInt8((128 + amount * (value < 0 ? -128 : 127)).rounded())
+    }
+}
+#endif
+
 class JoyController {
+    #if os(iOS)
+    private let rapidTimers = NSHashTable<Timer>.weakObjects()
+    private weak var activeController: GCController?
+    private var cyberGamepad = CyberStickInput()
+    var cyberTouch = CyberStickInput() {
+        didSet { sendCyberInput() }
+    }
+
+    private func sendCyberInput() {
+        guard X68000_Joystick_IsCyberStick(0) != 0 else { return }
+        let stick = cyberTouch.x != 128 || cyberTouch.y != 128 ? cyberTouch : cyberGamepad
+        X68000_Joystick_SetCyberInput(0, stick.x, stick.y, cyberTouch.buttons | cyberGamepad.buttons)
+    }
+
+    func joystickModeChanged() {
+        resetControllerInput()
+        if let controller = activeController {
+            registerGameController(controller)
+        }
+    }
+
+    private func resetControllerInput() {
+        rapidTimers.allObjects.forEach { $0.invalidate() }
+        rapidTimers.removeAllObjects()
+        joydata = 0
+        X68000_Joystick_Set(0, 0)
+        cyberGamepad = CyberStickInput()
+        sendCyberInput()
+    }
+
+    private func bindCyberStick(_ pad: GCExtendedGamepad) {
+        let buttons: [(GCControllerButtonInput?, CyberStickInput.Button)] = [
+            (pad.buttonA, .a), (pad.buttonB, .b), (pad.buttonX, .c), (pad.buttonY, .d),
+            (pad.leftShoulder, .e1), (pad.rightShoulder, .e2),
+            (pad.leftTrigger, .aPrime), (pad.rightTrigger, .bPrime),
+            (pad.buttonMenu, .start), (pad.buttonOptions, .select)
+        ]
+        let updateStick: GCControllerDirectionPadValueChangedHandler = { [weak self, weak pad] _, _, _ in
+            guard let self, let pad, pad === self.activeController?.extendedGamepad else { return }
+            let dpad = pad.dpad
+            let stick = dpad.xAxis.value != 0 || dpad.yAxis.value != 0 ? dpad : pad.leftThumbstick
+            self.cyberGamepad.x = CyberStickInput.axis(stick.xAxis.value)
+            self.cyberGamepad.y = CyberStickInput.axis(-stick.yAxis.value)
+            self.sendCyberInput()
+        }
+        pad.leftThumbstick.valueChangedHandler = updateStick
+        pad.dpad.valueChangedHandler = updateStick
+        for (button, trigger) in buttons {
+            button?.valueChangedHandler = { [weak self, weak pad] _, _, pressed in
+                guard let self, let pad, pad === self.activeController?.extendedGamepad else { return }
+                if pressed {
+                    self.cyberGamepad.buttons |= trigger.rawValue
+                } else {
+                    self.cyberGamepad.buttons &= ~trigger.rawValue
+                }
+                self.sendCyberInput()
+            }
+            if button?.isPressed == true { cyberGamepad.buttons |= trigger.rawValue }
+        }
+        updateStick(pad.leftThumbstick, 0, 0)
+    }
+    #endif
 
     var joydata : UInt8 = 0x00
     
@@ -89,6 +171,9 @@ class JoyController {
             return
         }
         
+        #if os(iOS)
+        guard gameController === activeController else { return }
+        #endif
         unregisterGameController()
 
         for controller: GCController in GCController.controllers() where gameController != controller {
@@ -117,6 +202,16 @@ class JoyController {
         // ④ 通知の追加
         center.add(request)
 #endif
+        #if os(iOS)
+        if activeController !== gameController {
+            resetControllerInput()
+            activeController = gameController
+        }
+        if X68000_Joystick_IsCyberStick(0) != 0, let pad = gameController.extendedGamepad {
+            bindCyberStick(pad)
+            return
+        }
+        #endif
         infoLog("Game controller connected", category: .input)
         infoLog("Name: \(gameController.vendorName!)", category: .input)
         infoLog("Category: \(gameController.productCategory)", category: .input)
@@ -226,6 +321,10 @@ class JoyController {
     
     // Disconnection
     func unregisterGameController() {
+        #if os(iOS)
+        activeController = nil
+        resetControllerInput()
+        #endif
         infoLog("Game controller disconnected", category: .input)
     }
     func JoySet(_ port:UInt8,_ type:UInt8,_ pressed: Bool )
@@ -277,7 +376,6 @@ class JoyController {
     //
     func rapidFireButton(_ trigger:UInt8) -> GCControllerButtonValueChangedHandler {
         var timer: Timer?   // 停止用に Timer を closure に保存
-        
         return {(_ button: GCControllerButtonInput, _ value: Float, _ pressed: Bool) -> Void in
             if (pressed) {
                 timer = Timer.scheduledTimer(
@@ -286,6 +384,9 @@ class JoyController {
                     selector: #selector(JoyController.rapidFire),
                     userInfo: trigger,
                     repeats: true)
+                #if os(iOS)
+                self.rapidTimers.add(timer)
+                #endif
             } else {
                 timer?.invalidate() // 停止
             }

@@ -66,6 +66,7 @@ unsigned char* X68000_GetSASI_IPLROMPointer();
 
 
 void X68000_Joystick_Set( unsigned char num, unsigned char data);
+void X68000_Joystick_SetCyberInput(unsigned char num, unsigned char x, unsigned char y, unsigned short buttons);
 void X68000_Joystick_SetCyberStick( unsigned char num, int enabled );
 int X68000_Joystick_IsCyberStick( unsigned char num );
 void X68000_Joystick_SetThrottle( unsigned char num, unsigned char value );
