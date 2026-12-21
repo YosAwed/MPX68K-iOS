@@ -36,6 +36,107 @@ struct CyberStickInput: Equatable {
         let amount = min(1, max(0, (abs(value) - 0.08) / 0.92))
         return UInt8((128 + amount * (value < 0 ? -128 : 127)).rounded())
     }
+
+    /// Applies the stick's movement multiplier and up/down reversal to one axis.
+    static func shape(_ value: UInt8, gain: Float, inverted: Bool) -> UInt8 {
+        guard value != 128 || inverted else { return value }
+        var offset = (Float(value) - 128) * gain
+        if inverted { offset = -offset }
+        return UInt8(min(255, max(0, 128 + offset)).rounded())
+    }
+}
+
+/// The XE-1AJ's own switches and special modes (manual chapters 3 and 6), saved per device.
+struct CyberStickSettings: Equatable {
+    /// Trigger A / B: the stick's rapid-fire switches (MANUAL, AUTO, HOLD).
+    enum FireMode: Int, CaseIterable {
+        case normal, rapid, hold
+
+        var title: String {
+            switch self {
+            case .normal: return "通常"
+            case .rapid: return "連射（押している間）"
+            case .hold: return "連射固定（押さなくても連射）"
+            }
+        }
+        /// Shown under the button's letter on the virtual pad.
+        var badge: String? {
+            switch self {
+            case .normal: return nil
+            case .rapid: return "連射"
+            case .hold: return "固定"
+            }
+        }
+    }
+
+    static let rapidRates = [8, 12, 16]
+    static let stickGains: [Float] = [1, 1.5, 2]
+
+    var fireA = FireMode.normal
+    var fireB = FireMode.normal
+    /// Presses per second while rapid fire is on (the TRIGGER SPEED volumes).
+    var rapidRate = 12
+    /// Stick movement multiplier: 1, 1.5 (AP mode) or 2 (double movement mode).
+    var stickGain: Float = 1
+    var invertsStickY = false
+    var invertsThrottle = false
+    /// The analog stick centres itself where the thumb lands instead of a fixed spot.
+    var floatingStick = false
+    /// A′ / B′ are bits of the protocol, not buttons on the XE-1AJ; hidden by default.
+    var showsPrimeButtons = false
+
+    /// Read by the controller input path; changed only through `save()`.
+    private(set) static var current = CyberStickSettings.load()
+
+    private enum Key {
+        static let fireA = "ios_cyber_fire_a", fireB = "ios_cyber_fire_b"
+        static let rapidRate = "ios_cyber_rapid_rate", stickGain = "ios_cyber_stick_gain"
+        static let invertsStickY = "ios_cyber_invert_y", invertsThrottle = "ios_cyber_invert_throttle"
+        static let floatingStick = "ios_cyber_floating_stick", showsPrimeButtons = "ios_cyber_prime_buttons"
+    }
+
+    static func load() -> CyberStickSettings {
+        let defaults = UserDefaults.standard
+        var settings = CyberStickSettings()
+        settings.fireA = FireMode(rawValue: defaults.integer(forKey: Key.fireA)) ?? .normal
+        settings.fireB = FireMode(rawValue: defaults.integer(forKey: Key.fireB)) ?? .normal
+        let rate = defaults.integer(forKey: Key.rapidRate)
+        settings.rapidRate = rapidRates.contains(rate) ? rate : 12
+        let gain = defaults.float(forKey: Key.stickGain)
+        settings.stickGain = stickGains.contains(gain) ? gain : 1
+        settings.invertsStickY = defaults.bool(forKey: Key.invertsStickY)
+        settings.invertsThrottle = defaults.bool(forKey: Key.invertsThrottle)
+        settings.floatingStick = defaults.bool(forKey: Key.floatingStick)
+        settings.showsPrimeButtons = defaults.bool(forKey: Key.showsPrimeButtons)
+        return settings
+    }
+
+    func save() {
+        let defaults = UserDefaults.standard
+        defaults.set(fireA.rawValue, forKey: Key.fireA)
+        defaults.set(fireB.rawValue, forKey: Key.fireB)
+        defaults.set(rapidRate, forKey: Key.rapidRate)
+        defaults.set(stickGain, forKey: Key.stickGain)
+        defaults.set(invertsStickY, forKey: Key.invertsStickY)
+        defaults.set(invertsThrottle, forKey: Key.invertsThrottle)
+        defaults.set(floatingStick, forKey: Key.floatingStick)
+        defaults.set(showsPrimeButtons, forKey: Key.showsPrimeButtons)
+        Self.current = self
+    }
+
+    /// Sends the rapid-fire switches to the core, which times them in emulated CPU cycles.
+    func applyRapidFire() {
+        var rapid: UInt16 = 0
+        var hold: UInt16 = 0
+        for (mode, button) in [(fireA, CyberStickInput.Button.a), (fireB, CyberStickInput.Button.b)] {
+            switch mode {
+            case .normal: break
+            case .rapid: rapid |= button.rawValue
+            case .hold: hold |= button.rawValue
+            }
+        }
+        X68000_Joystick_SetCyberRapid(0, rapid, hold, UInt32(rapidRate))
+    }
 }
 #endif
 
@@ -48,10 +149,20 @@ class JoyController {
         didSet { sendCyberInput() }
     }
 
+    /// Resends the stick after its settings change.
+    func cyberSettingsChanged() {
+        sendCyberInput()
+    }
+
     private func sendCyberInput() {
         guard X68000_Joystick_IsCyberStick(0) != 0 else { return }
         let stick = cyberTouch.x != 128 || cyberTouch.y != 128 ? cyberTouch : cyberGamepad
-        X68000_Joystick_SetCyberInput(0, stick.x, stick.y, cyberTouch.buttons | cyberGamepad.buttons)
+        let settings = CyberStickSettings.current
+        X68000_Joystick_SetCyberInput(0,
+                                      CyberStickInput.shape(stick.x, gain: settings.stickGain, inverted: false),
+                                      CyberStickInput.shape(stick.y, gain: settings.stickGain,
+                                                            inverted: settings.invertsStickY),
+                                      cyberTouch.buttons | cyberGamepad.buttons)
     }
 
     func joystickModeChanged() {

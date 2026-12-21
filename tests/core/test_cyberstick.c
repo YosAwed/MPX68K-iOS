@@ -107,6 +107,54 @@ static void check_analog_input(void)
 	check_report(n, 12, 128, 128, 0x5a, 3);
 }
 
+/* Pressed buttons in one report, in the AJOY.X positions (A = 0x800 ... SELECT = 1). */
+static unsigned read_pressed(void)
+{
+	BYTE n[12];
+	read_sharp(n);
+	return (((n[10] << 8) | (n[0] << 4) | n[1]) ^ 0xfff) & 0xf3f;
+}
+
+/* Rapid fire and held-on fire, timed in emulated CPU cycles from the press. */
+static void check_rapid(void)
+{
+	const int half = 10 * 1000000 / (2 * 10);   /* 10 MHz, 10 presses per second */
+	X68000_Joystick_Set(0, 0);
+	Joystick_SetCPUClockMHz(10);
+	X68000_Joystick_SetCyberRapid(0, 0x800, 0, 10);
+	X68000_Joystick_SetCyberInput(0, 0x80, 0x80, 0x800 | 0x20);   /* A (rapid) and C */
+	assert(read_pressed() == (0x800 | 0x20));
+	run(half);
+	assert(read_pressed() == 0x20);              /* A released for the second half */
+	run(half);
+	assert(read_pressed() == (0x800 | 0x20));
+	run(half / 2);
+	X68000_Joystick_SetCyberInput(0, 0x80, 0x80, 0);
+	assert(read_pressed() == 0);
+	X68000_Joystick_SetCyberInput(0, 0x80, 0x80, 0x800);
+	assert(read_pressed() == 0x800);             /* a new press fires at once */
+	/* Held-on B fires untouched and alternates; plain A is not affected. */
+	X68000_Joystick_SetCyberRapid(0, 0, 0x400, 10);
+	X68000_Joystick_SetCyberInput(0, 0x80, 0x80, 0);
+	assert(read_pressed() == 0x400);
+	run(half);
+	assert(read_pressed() == 0);
+	X68000_Joystick_SetCyberInput(0, 0x80, 0x80, 0x800);
+	assert(read_pressed() == 0x800);
+	run(half);
+	assert(read_pressed() == (0x800 | 0x400));
+	/* Rapid fire also covers the legacy digital trigger A. */
+	X68000_Joystick_SetCyberRapid(0, 0x800, 0, 10);
+	X68000_Joystick_SetCyberInput(0, 0x80, 0x80, 0);
+	X68000_Joystick_Set(0, JOY_TRG2);
+	assert(read_pressed() == 0x800);
+	run(half);
+	assert(read_pressed() == 0);
+	X68000_Joystick_Set(0, 0);
+	X68000_Joystick_SetCyberRapid(0, 0, 0, 12);
+	assert(read_pressed() == 0);
+}
+
 int main(void)
 {
 	BYTE nib[12];
@@ -161,6 +209,7 @@ int main(void)
 	check_report(nib, 12, 0x00, 0x80, 0x80, 0x03);
 
 	check_analog_input();
+	check_rapid();
 	X68000_Joystick_Set(0, JOY_UP);
 
 	/* Switching it off returns to the digital joystick (pin 8 low selects the
@@ -237,6 +286,6 @@ int main(void)
 	Joystick_Update();
 	assert(Joystick_Read(0) == 0xff);
 
-	printf("PASS: CYBER STICK reports (1024 button combinations, 256 axis levels, Sharp driver reads at 10 / 24 MHz, slow polling, restart), idle lines, digital fallback (%ld port reads)\n", reads);
+	printf("PASS: CYBER STICK reports (1024 button combinations, 256 axis levels, Sharp driver reads at 10 / 24 MHz, slow polling, restart, rapid fire), idle lines, digital fallback (%ld port reads)\n", reads);
 	return 0;
 }

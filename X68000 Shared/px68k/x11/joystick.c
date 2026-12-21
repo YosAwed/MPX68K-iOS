@@ -54,14 +54,20 @@ typedef struct {
 	int active;			// a report is being sent
 	uint64_t start;		// CPU cycles at which the first nibble's half steps begin
 	unsigned requests;	// reports requested so far (REQ falling edges)
+	// Rapid fire, like the panel switches of the XE-1AJ: rapid buttons (bits 15-0) and
+	// held-on buttons (31-16), set together so a latch never sees half an update.
+	uint32_t rapid;
+	unsigned rapid_hz;	// presses per second
+	int rapid_down;		// a rapid button was down at the previous latch
+	uint64_t rapid_start;	// CPU cycles when the rapid buttons went down
 } CyberStick;
 
 #define CYBER_INPUT(x, y, buttons)	((uint32_t)(x) | ((uint32_t)(y) << 8) | ((uint32_t)((buttons) & 0x0f3f) << 16))
 #define CYBER_CENTER			CYBER_INPUT(0x80, 0x80, 0)
 
 static CyberStick cyber[2] = {
-	{ .throttle = 0x80, .input = CYBER_CENTER },
-	{ .throttle = 0x80, .input = CYBER_CENTER },
+	{ .throttle = 0x80, .input = CYBER_CENTER, .rapid_hz = 12 },
+	{ .throttle = 0x80, .input = CYBER_CENTER, .rapid_hz = 12 },
 };
 static uint64_t cpu_cycles = 0;		// cycles of the finished CPU slices
 static long cpu_clock_mhz = 10;
@@ -101,11 +107,22 @@ void X68000_Joystick_SetCyberInput(BYTE num, BYTE x, BYTE y, uint16_t buttons)
 	__atomic_store_n(&cyber[num].input, CYBER_INPUT(x, y, buttons), __ATOMIC_RELAXED);
 }
 
+void X68000_Joystick_SetCyberRapid(BYTE num, uint16_t rapid, uint16_t hold, unsigned hz)
+{
+	if (num > 1) return;
+	if (hz < 1) hz = 1;
+	if (hz > 30) hz = 30;
+	cyber[num].rapid_hz = hz;
+	__atomic_store_n(&cyber[num].rapid, (uint32_t)(rapid & 0x0f3f) | ((uint32_t)(hold & 0x0f3f) << 16),
+		__ATOMIC_RELAXED);
+}
+
 void X68000_Joystick_SetCyberStick(BYTE num, int enabled)
 {
 	if (num > 1) return;
 	cyber[num].enabled = enabled ? 1 : 0;
 	X68000_Joystick_SetCyberInput(num, 0x80, 0x80, 0);
+	cyber[num].rapid_down = 0;
 	cyber[num].active = 0;
 	s_JoyPendingPress[num] = 0;
 }
@@ -137,6 +154,24 @@ static void Cyber_Latch(BYTE num, BYTE digital)
 	uint16_t pressed = (uint16_t)(input >> 16);
 	if (!(digital & JOY_TRG2)) pressed |= 0x800;
 	if (!(digital & JOY_TRG1)) pressed |= 0x400;
+
+	// Rapid fire in emulated time: a held rapid button is pressed for the first half of
+	// each period, counted from when it went down; a held-on button fires untouched.
+	const uint32_t rapid_word = __atomic_load_n(&c->rapid, __ATOMIC_RELAXED);
+	const uint16_t hold = (uint16_t)(rapid_word >> 16);
+	const uint16_t rapid = (uint16_t)rapid_word | hold;
+	pressed |= hold;
+	if (pressed & rapid) {
+		const uint64_t now = Joystick_Now();
+		if (!c->rapid_down) {
+			c->rapid_down = 1;
+			c->rapid_start = now;
+		}
+		const uint64_t half = (uint64_t)cpu_clock_mhz * 1000000u / (2u * c->rapid_hz);
+		if (((now - c->rapid_start) / half) & 1) pressed &= (uint16_t)~rapid;
+	} else {
+		c->rapid_down = 0;
+	}
 
 	// Sharp AJOY.X reads nibbles 11, 1, 2 as one active-low trigger word.
 	// A' and B' also operate the corresponding combined triggers in nibble 1.

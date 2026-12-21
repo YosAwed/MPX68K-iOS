@@ -558,6 +558,7 @@ final class GameViewController: UIViewController {
     private func applyCyberStick() {
         virtualPad.usesCyberStick = usesCyberStick
         X68000_Joystick_SetCyberStick(0, usesCyberStick ? 1 : 0)
+        CyberStickSettings.current.applyRapidFire()
         gameScene?.joycontroller?.joystickModeChanged()
         updatePadOutputButton()
         if usesCyberStick {
@@ -568,9 +569,16 @@ final class GameViewController: UIViewController {
     }
 
     /// Sends the throttle for the current hinge angle (the middle without a hinge).
+    /// `showsHUD` is set for hinge movement, which also skips a single step of sensor wobble.
     private func updateThrottle(showsHUD: Bool = true) {
         guard usesCyberStick else { return }
-        let value = hingeDegrees.map(Self.throttle(forHingeDegrees:)) ?? 0x80
+        var value = hingeDegrees.map(Self.throttle(forHingeDegrees:)) ?? 0x80
+        if CyberStickSettings.current.invertsThrottle {
+            value = 255 - value
+        }
+        if showsHUD, abs(Int(value) - Int(currentThrottle)) == 1, value != 0x00, value != 0xFF {
+            return
+        }
         let changed = value != currentThrottle
         currentThrottle = value
         X68000_Joystick_SetThrottle(0, value)
@@ -735,14 +743,106 @@ final class GameViewController: UIViewController {
             self?.usesCyberStick = false
         }
         let cyber = UIAction(title: "CYBER STICK（アナログ）",
-                             subtitle: "10 ボタン・ヒンジでスロットル操作（80°〜170°）",
+                             subtitle: "連射つき・ヒンジでスロットル操作（80°〜170°）",
                              image: UIImage(systemName: "airplane"),
                              state: usesCyberStick ? .on : .off) { [weak self] _ in
             self?.usesCyberStick = true
         }
+        var children: [UIMenuElement] = [UIMenu(options: .displayInline, children: [standard, cyber])]
+        if usesCyberStick {
+            children.append(cyberStickSettingsMenu())
+        }
         return UIMenu(title: usesCyberStick ? "ジョイスティック：CYBER STICK" : "ジョイスティック：標準",
                       image: UIImage(systemName: "gamecontroller"),
-                      children: [UIMenu(options: .displayInline, children: [standard, cyber])])
+                      children: children)
+    }
+
+    /// The XE-1AJ's switches (rapid fire for A / B and its speed) and its special modes
+    /// (movement multiplier, stick and throttle reversal), plus the touch-only options.
+    private func cyberStickSettingsMenu() -> UIMenu {
+        let settings = CyberStickSettings.current
+        typealias FireMode = CyberStickSettings.FireMode
+
+        func fireMenu(_ name: String, _ keyPath: WritableKeyPath<CyberStickSettings, FireMode>) -> UIMenu {
+            let mode = settings[keyPath: keyPath]
+            let actions = FireMode.allCases.map { option in
+                UIAction(title: option.title, state: option == mode ? .on : .off) { [weak self] _ in
+                    self?.changeCyberSettings { $0[keyPath: keyPath] = option }
+                }
+            }
+            return UIMenu(title: "\(name)：\(mode.badge ?? "通常")", children: actions)
+        }
+
+        let rates = CyberStickSettings.rapidRates.map { rate in
+            UIAction(title: "\(rate) 回/秒", state: rate == settings.rapidRate ? .on : .off) { [weak self] _ in
+                self?.changeCyberSettings { $0.rapidRate = rate }
+            }
+        }
+
+        func gainTitle(_ gain: Float) -> String {
+            switch gain {
+            case 1: return "標準"
+            case 1.5: return "1.5 倍（AP モード）"
+            default: return "\(Int(gain)) 倍"
+            }
+        }
+        let gains = CyberStickSettings.stickGains.map { gain in
+            UIAction(title: gainTitle(gain), state: gain == settings.stickGain ? .on : .off) { [weak self] _ in
+                self?.changeCyberSettings { $0.stickGain = gain }
+            }
+        }
+
+        let centers = [false, true].map { floating in
+            UIAction(title: floating ? "触れた位置" : "固定",
+                     subtitle: floating ? "スティックの左側どこからでも操作できる" : nil,
+                     state: settings.floatingStick == floating ? .on : .off) { [weak self] _ in
+                self?.changeCyberSettings { $0.floatingStick = floating }
+            }
+        }
+
+        let invertsY = UIAction(title: "スティックの前後を反転",
+                                state: settings.invertsStickY ? .on : .off) { [weak self] _ in
+            self?.changeCyberSettings { $0.invertsStickY.toggle() }
+        }
+        let invertsThrottle = UIAction(title: "スロットルの前後を反転",
+                                       subtitle: "閉じるほど前",
+                                       state: settings.invertsThrottle ? .on : .off) { [weak self] _ in
+            self?.changeCyberSettings { $0.invertsThrottle.toggle() }
+        }
+        let primes = UIAction(title: "A′ / B′ ボタンを表示",
+                              subtitle: "XE-1AJ 本体にはないボタン",
+                              state: settings.showsPrimeButtons ? .on : .off) { [weak self] _ in
+            self?.changeCyberSettings { $0.showsPrimeButtons.toggle() }
+        }
+
+        return UIMenu(title: "CYBER STICK の設定", image: UIImage(systemName: "slider.horizontal.3"), children: [
+            UIMenu(options: .displayInline, children: [
+                fireMenu("A ボタン", \.fireA),
+                fireMenu("B ボタン", \.fireB),
+                UIMenu(title: "連射の速さ：\(settings.rapidRate) 回/秒", children: rates),
+            ]),
+            UIMenu(options: .displayInline, children: [
+                UIMenu(title: "スティックの移動量：\(gainTitle(settings.stickGain))", children: gains),
+                UIMenu(title: "スティックの中心：\(settings.floatingStick ? "触れた位置" : "固定")", children: centers),
+                invertsY,
+                invertsThrottle,
+            ]),
+            UIMenu(options: .displayInline, children: [primes]),
+        ])
+    }
+
+    private func changeCyberSettings(_ change: (inout CyberStickSettings) -> Void) {
+        let old = CyberStickSettings.current
+        var settings = old
+        change(&settings)
+        guard settings != old else { return }
+        settings.save()
+        settings.applyRapidFire()
+        virtualPad.cyberSettings = settings
+        gameScene?.joycontroller?.cyberSettingsChanged()
+        if settings.invertsThrottle != old.invertsThrottle {
+            updateThrottle(showsHUD: false)
+        }
     }
 
     private func setUpTouchInput(on skView: SKView) {
