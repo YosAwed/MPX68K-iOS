@@ -226,6 +226,7 @@ final class GameViewController: UIViewController {
             screenController.view.setNeedsLayout()
             view.setNeedsLayout()
         }
+        layoutVirtualPad()
     }
 
     override func viewDidAppear(_ animated: Bool) {
@@ -553,7 +554,10 @@ final class GameViewController: UIViewController {
     }
 
     private func applyCyberStick() {
+        virtualPad.usesCyberStick = usesCyberStick
         X68000_Joystick_SetCyberStick(0, usesCyberStick ? 1 : 0)
+        gameScene?.joycontroller?.joystickModeChanged()
+        updatePadOutputButton()
         if usesCyberStick {
             updateThrottle(showsHUD: false)
         } else {
@@ -729,7 +733,7 @@ final class GameViewController: UIViewController {
             self?.usesCyberStick = false
         }
         let cyber = UIAction(title: "CYBER STICK（アナログ）",
-                             subtitle: "スロットルはヒンジの角度（80°〜170°）",
+                             subtitle: "10 ボタン・ヒンジでスロットル操作（80°〜170°）",
                              image: UIImage(systemName: "airplane"),
                              state: usesCyberStick ? .on : .off) { [weak self] _ in
             self?.usesCyberStick = true
@@ -747,9 +751,11 @@ final class GameViewController: UIViewController {
         }
 
         let panel = controlPanel.view!
-        virtualPad.translatesAutoresizingMaskIntoConstraints = false
         virtualPad.onChange = { [weak self] bits in
             self?.sendPad(bits)
+        }
+        virtualPad.onCyberChange = { [weak self] input in
+            self?.gameScene?.joycontroller?.cyberTouch = input
         }
         virtualPad.onKey = { code, pressed in
             if pressed {
@@ -760,7 +766,9 @@ final class GameViewController: UIViewController {
         }
         trackpad.translatesAutoresizingMaskIntoConstraints = false
         panel.addSubview(trackpad)
-        panel.addSubview(virtualPad)
+        // In book posture the analog stick and buttons belong under opposite thumbs.
+        // A child of the panel alone cannot receive touches on the screen side.
+        view.addSubview(virtualPad)
 
         fullKeyboard.translatesAutoresizingMaskIntoConstraints = false
         fullKeyboard.onKey = { code, pressed in
@@ -849,11 +857,6 @@ final class GameViewController: UIViewController {
             fullKeyboard.trailingAnchor.constraint(equalTo: guide.trailingAnchor, constant: -6),
             fullKeyboard.topAnchor.constraint(equalTo: surfaceArea.topAnchor, constant: 6),
             fullKeyboard.bottomAnchor.constraint(equalTo: guide.bottomAnchor, constant: -8),
-
-            virtualPad.leadingAnchor.constraint(equalTo: guide.leadingAnchor),
-            virtualPad.trailingAnchor.constraint(equalTo: guide.trailingAnchor),
-            virtualPad.topAnchor.constraint(equalTo: surfaceArea.topAnchor),
-            virtualPad.bottomAnchor.constraint(equalTo: guide.bottomAnchor),
 
             trackpad.leadingAnchor.constraint(equalTo: guide.leadingAnchor, constant: 16),
             trackpad.trailingAnchor.constraint(equalTo: guide.trailingAnchor, constant: -16),
@@ -1184,9 +1187,27 @@ final class GameViewController: UIViewController {
         updatePadOutputButton()
     }
 
+    // UIArrangementViewController can detach a pane during setup or folding.
+    // Convert the laid-out surface instead of constraining across its view hierarchy.
+    private func layoutVirtualPad() {
+        guard !virtualPad.isHidden, let panel = controlPanel.viewIfLoaded,
+              panel.window != nil, surfaceArea.owningView != nil else { return }
+        var frame = panel.convert(surfaceArea.layoutFrame, to: view)
+        if isBookPosture && usesCyberStick && !padUsesCursorKeys {
+            let safe = view.safeAreaLayoutGuide.layoutFrame
+            frame.origin.x = safe.minX
+            frame.size.width = safe.width
+        }
+        if virtualPad.frame != frame { virtualPad.frame = frame }
+    }
+
     private func updatePadOutputButton() {
+        // Keep the picture above the left thumb when the stick shares the screen pane.
+        let spansBothSides = isBookPosture && usesCyberStick && !padUsesCursorKeys && !virtualPad.isHidden
+        screenController.alignsToTop = stacksControlsBelowScreen || spansBothSides
+        layoutVirtualPad()
         virtualPad.usesKeys = padUsesCursorKeys
-        padOutputButton.setTitle(padUsesCursorKeys ? "KEY" : "JOY", for: .normal)
+        padOutputButton.setTitle(padUsesCursorKeys ? "KEY" : (usesCyberStick ? "CYB" : "JOY"), for: .normal)
         padOutputButton.accessibilityLabel = padUsesCursorKeys
             ? "方向パッド: カーソルキー（タップでジョイスティックに切り替え）"
             : "方向パッド: ジョイスティック（タップでカーソルキーに切り替え）"

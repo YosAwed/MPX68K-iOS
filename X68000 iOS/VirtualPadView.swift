@@ -3,7 +3,7 @@
 //  MPX68K for iOS
 //
 //  On-screen joystick for X68000 port 1: an 8-way D-pad and the two
-//  trigger buttons (A = trigger A, B = trigger B), or in key mode the
+//  trigger buttons (A = trigger A, B = trigger B), a CYBER STICK, or in key mode the
 //  Z / X / C / SPACE / RETURN keys. Laid out with Auto Layout against
 //  the safe area so it can sit in the space the 4:3 screen leaves free.
 //
@@ -17,6 +17,26 @@ final class VirtualPadView: UIView {
     /// Called for the key buttons shown in key mode (KeyTable code, pressed).
     var onKey: ((UInt32, Bool) -> Void)?
 
+    var onCyberChange: ((CyberStickInput) -> Void)?
+    var usesCyberStick = false {
+        didSet {
+            guard usesCyberStick != oldValue else { return }
+            releaseAll()
+            applyMode()
+        }
+    }
+    private var showsCyberStick: Bool { usesCyberStick && !usesKeys }
+    private let stick = DPadControl(analog: true)
+    private let cyberButtons: [PadButton] = {
+        let layout: [(String, CyberStickInput.Button)] = [
+            ("SELECT", .select), ("START", .start),
+            ("A", .a), ("B", .b), ("C", .c), ("D", .d),
+            ("A′", .aPrime), ("B′", .bPrime), ("E1", .e1), ("E2", .e2)
+        ]
+        return layout.map { PadButton(title: $0.0, trigger: $0.1) }
+    }()
+    private var cyberState = CyberStickInput()
+
     /// Key mode: A/B are replaced by Z, X, C, SPACE along the bottom and RETURN on the right.
     var usesKeys = false {
         didSet {
@@ -26,7 +46,7 @@ final class VirtualPadView: UIView {
         }
     }
 
-    private let dpad = DPadControl()
+    private let dpad = DPadControl(analog: false)
     // X68000 trigger A is bit 5 (JOY_TRG2), trigger B is bit 6 (JOY_TRG1),
     // matching the physical gamepad mapping in JoyController.
     private let buttonA = PadButton(title: "A", bit: JOY_TRG2)
@@ -59,7 +79,13 @@ final class VirtualPadView: UIView {
             $0.translatesAutoresizingMaskIntoConstraints = false
             addSubview($0)
         }
-        dpad.onChange = { [weak self] _ in self?.update() }
+        addSubview(stick)
+        stick.onChange = { [weak self] in self?.updateCyberInput() }
+        for button in cyberButtons {
+            addSubview(button)
+            button.onChange = { [weak self] in self?.updateCyberInput() }
+        }
+        dpad.onChange = { [weak self] in self?.update() }
         buttonA.onChange = { [weak self] in self?.update() }
         buttonB.onChange = { [weak self] in self?.update() }
         keyButtons.forEach { button in
@@ -106,12 +132,59 @@ final class VirtualPadView: UIView {
     }
 
     private func applyMode() {
-        buttonA.isHidden = usesKeys
-        buttonB.isHidden = usesKeys
+        stick.isHidden = !showsCyberStick
+        cyberButtons.forEach { $0.isHidden = !showsCyberStick }
+        dpad.isHidden = showsCyberStick
+        buttonA.isHidden = usesKeys || showsCyberStick
+        buttonB.isHidden = usesKeys || showsCyberStick
+        setNeedsLayout()
         keyRow.isHidden = !usesKeys
         keyReturn.isHidden = !usesKeys
         NSLayoutConstraint.deactivate(usesKeys ? joyConstraints : keyConstraints)
         NSLayoutConstraint.activate(usesKeys ? keyConstraints : joyConstraints)
+    }
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        guard showsCyberStick else { return }
+        let area = safeAreaLayoutGuide.layoutFrame
+        guard area.width > 0, area.height > 0 else { return }
+        let margin = min(18, area.width * 0.035, area.height * 0.06)
+        let gap = min(8, area.width * 0.018, area.height * 0.04)
+        let available = area.insetBy(dx: margin, dy: margin)
+
+        // Count from the bottom right so A/B and C/D stay within the same thumb's
+        // reach even on the wide inner display. Use one less row in shallow panels.
+        let shallow = available.height < 190
+        let columns: CGFloat = shallow ? 4 : 3
+        let rows: CGFloat = shallow ? 2 : 3
+        let width = min(62, (available.width * 0.59 + gap) / columns - gap)
+        let height = min(width, (available.height - rows * gap) / (rows + 0.75))
+        let stepX = width + gap
+        let stepY = height + gap
+        let groupWidth = columns * stepX - gap
+        let diameter = min(164, available.width - groupWidth - 2 * gap, available.height)
+        stick.frame = CGRect(x: available.minX, y: available.maxY - diameter,
+                             width: diameter, height: diameter)
+
+        let menuWidth = (groupWidth - gap) / 2
+        let menuHeight = min(44, height * 0.75)
+        for (index, button) in cyberButtons.prefix(2).enumerated() {
+            button.frame = CGRect(x: available.maxX - groupWidth + CGFloat(index) * (menuWidth + gap),
+                                  y: available.maxY - rows * stepY - menuHeight,
+                                  width: menuWidth, height: menuHeight)
+        }
+        // A, B, C, D, A′, B′, E1, E2.
+        let positions: [(CGFloat, CGFloat)] = [
+            (0, 0), (1, 0), (0, 1), (1, 1),
+            shallow ? (2, 0) : (0, 2), shallow ? (2, 1) : (1, 2),
+            (columns - 1, 1), (columns - 1, 0)
+        ]
+        for (button, position) in zip(cyberButtons.dropFirst(2), positions) {
+            button.frame = CGRect(x: available.maxX - width - position.0 * stepX,
+                                  y: available.maxY - height - position.1 * stepY,
+                                  width: width, height: height)
+        }
     }
 
     /// Only the controls take touches; everything else falls through to the screen.
@@ -120,6 +193,9 @@ final class VirtualPadView: UIView {
     }
 
     func releaseAll() {
+        stick.reset()
+        cyberButtons.forEach { $0.reset() }
+        updateCyberInput()
         dpad.reset()
         buttonA.reset()
         buttonB.reset()
@@ -127,8 +203,16 @@ final class VirtualPadView: UIView {
         update()
     }
 
+    private func updateCyberInput() {
+        let buttons = cyberButtons.reduce(UInt16(0)) { $0 | $1.bits }
+        let input = CyberStickInput(x: stick.x, y: stick.y, buttons: buttons)
+        guard input != cyberState else { return }
+        cyberState = input
+        onCyberChange?(input)
+    }
+
     private func update() {
-        let newState = dpad.bits | buttonA.bits | buttonB.bits
+        let newState = dpad.bits | UInt8(buttonA.bits | buttonB.bits)
         guard newState != state else { return }
         state = newState
         onChange?(newState)
@@ -138,24 +222,35 @@ final class VirtualPadView: UIView {
 // MARK: - D-pad
 
 private final class DPadControl: UIView {
-    var onChange: ((UInt8) -> Void)?
+    var onChange: (() -> Void)?
     private(set) var bits: UInt8 = 0
+    private let analog: Bool
+    private(set) var x: UInt8 = 128
+    private(set) var y: UInt8 = 128
+    private let crosshair = CAShapeLayer()
     private var trackingTouch: UITouch?
     private let ring = CAShapeLayer()
     private let knob = CAShapeLayer()
     private let feedback = UISelectionFeedbackGenerator()
 
-    override init(frame: CGRect) {
-        super.init(frame: frame)
+    init(analog: Bool) {
+        self.analog = analog
+        super.init(frame: .zero)
         isMultipleTouchEnabled = true
         ring.fillColor = UIColor.white.withAlphaComponent(0.08).cgColor
         ring.strokeColor = UIColor.white.withAlphaComponent(0.35).cgColor
         ring.lineWidth = 2
         knob.fillColor = UIColor.white.withAlphaComponent(0.35).cgColor
         layer.addSublayer(ring)
+        if analog {
+            ring.fillColor = UIColor.black.withAlphaComponent(0.48).cgColor
+            crosshair.strokeColor = UIColor.white.withAlphaComponent(0.3).cgColor
+            layer.addSublayer(crosshair)
+            knob.fillColor = UIColor.systemRed.withAlphaComponent(0.85).cgColor
+        }
         layer.addSublayer(knob)
         isAccessibilityElement = true
-        accessibilityLabel = "方向パッド"
+        accessibilityLabel = analog ? "アナログスティック" : "方向パッド"
     }
 
     required init?(coder: NSCoder) {
@@ -164,8 +259,20 @@ private final class DPadControl: UIView {
 
     override func layoutSubviews() {
         super.layoutSubviews()
+        if analog {
+            let path = UIBezierPath()
+            path.move(to: CGPoint(x: bounds.midX, y: 0))
+            path.addLine(to: CGPoint(x: bounds.midX, y: bounds.maxY))
+            path.move(to: CGPoint(x: 0, y: bounds.midY))
+            path.addLine(to: CGPoint(x: bounds.maxX, y: bounds.midY))
+            crosshair.path = path.cgPath
+        }
         ring.path = UIBezierPath(ovalIn: bounds.insetBy(dx: 1, dy: 1)).cgPath
-        placeKnob(at: CGPoint(x: bounds.midX, y: bounds.midY))
+        if let touch = trackingTouch, analog {
+            track(touch)
+        } else {
+            placeKnob(at: CGPoint(x: bounds.midX, y: bounds.midY))
+        }
     }
 
     private func placeKnob(at point: CGPoint) {
@@ -179,6 +286,8 @@ private final class DPadControl: UIView {
 
     func reset() {
         trackingTouch = nil
+        x = 128
+        y = 128
         bits = 0
         placeKnob(at: CGPoint(x: bounds.midX, y: bounds.midY))
     }
@@ -190,6 +299,20 @@ private final class DPadControl: UIView {
         let dy = point.y - center.y
         let radius = bounds.width / 2
         let distance = hypot(dx, dy)
+
+        let clamped = min(distance, radius * 0.6)
+        let knobPoint = distance > 0
+            ? CGPoint(x: center.x + dx / distance * clamped, y: center.y + dy / distance * clamped)
+            : center
+        placeKnob(at: knobPoint)
+
+        if analog {
+            guard radius > 0 else { return }
+            x = CyberStickInput.axis(Float(dx / (radius * 0.6)))
+            y = CyberStickInput.axis(Float(dy / (radius * 0.6)))
+            onChange?()
+            return
+        }
 
         var newBits: UInt8 = 0
         if distance > radius * 0.18 {
@@ -208,15 +331,9 @@ private final class DPadControl: UIView {
             }
         }
 
-        let clamped = min(distance, radius * 0.6)
-        let knobPoint = distance > 0
-            ? CGPoint(x: center.x + dx / distance * clamped, y: center.y + dy / distance * clamped)
-            : center
-        placeKnob(at: knobPoint)
-
         if newBits != bits {
             bits = newBits
-            onChange?(bits)
+            onChange?()
             if newBits != 0 {
                 feedback.selectionChanged()
                 feedback.prepare()
@@ -239,7 +356,7 @@ private final class DPadControl: UIView {
     override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent?) {
         guard let touch = trackingTouch, touches.contains(touch) else { return }
         reset()
-        onChange?(bits)
+        onChange?()
     }
 
     override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent?) {
@@ -251,22 +368,30 @@ private final class DPadControl: UIView {
 
 private final class PadButton: UIView {
     var onChange: (() -> Void)?
-    private let bit: UInt8
-    private(set) var bits: UInt8 = 0
+    private let bit: UInt16
+    private(set) var bits: UInt16 = 0
+    private let trigger: CyberStickInput.Button?
     private let circle = CAShapeLayer()
     private let label = UILabel()
     private let feedback = UIImpactFeedbackGenerator(style: .light)
 
-    init(title: String, bit: UInt8) {
-        self.bit = bit
+    init(title: String, bit: UInt8 = 0, trigger: CyberStickInput.Button? = nil) {
+        self.trigger = trigger
+        self.bit = trigger?.rawValue ?? UInt16(bit)
         super.init(frame: .zero)
-        isMultipleTouchEnabled = true
+        // Each button tracks one finger. Other buttons can be held independently.
+        isMultipleTouchEnabled = false
         circle.lineWidth = 2
         circle.strokeColor = UIColor.white.withAlphaComponent(0.35).cgColor
         layer.addSublayer(circle)
         label.text = title
         label.font = .systemFont(ofSize: 22, weight: .semibold)
         label.textColor = UIColor.white.withAlphaComponent(0.7)
+        if trigger != nil {
+            label.font = .systemFont(ofSize: title.count > 2 ? 13 : 21, weight: .bold)
+            label.textColor = .white
+            circle.lineWidth = 1.5
+        }
         label.textAlignment = .center
         label.translatesAutoresizingMaskIntoConstraints = false
         addSubview(label)
@@ -286,7 +411,13 @@ private final class PadButton: UIView {
 
     override func layoutSubviews() {
         super.layoutSubviews()
-        circle.path = UIBezierPath(ovalIn: bounds.insetBy(dx: 1, dy: 1)).cgPath
+        let rect = bounds.insetBy(dx: 1, dy: 1)
+        if let trigger {
+            let radius = trigger == .start || trigger == .select ? rect.height / 2 : rect.height * 0.3
+            circle.path = UIBezierPath(roundedRect: rect, cornerRadius: radius).cgPath
+        } else {
+            circle.path = UIBezierPath(ovalIn: rect).cgPath
+        }
     }
 
     func reset() {
@@ -297,7 +428,13 @@ private final class PadButton: UIView {
         bits = pressed ? bit : 0
         CATransaction.begin()
         CATransaction.setDisableActions(true)
-        circle.fillColor = UIColor.white.withAlphaComponent(pressed ? 0.45 : 0.08).cgColor
+        if let trigger {
+            let color: UIColor = trigger == .a || trigger == .b ? .systemRed : .darkGray
+            circle.fillColor = pressed ? UIColor.white.cgColor : color.withAlphaComponent(0.8).cgColor
+            label.textColor = pressed ? .black : .white
+        } else {
+            circle.fillColor = UIColor.white.withAlphaComponent(pressed ? 0.45 : 0.08).cgColor
+        }
         CATransaction.commit()
     }
 

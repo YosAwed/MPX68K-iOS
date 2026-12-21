@@ -32,7 +32,7 @@ BYTE JoyPortData[2];
 //   L/H (pin 6, port bit 5): which half of a byte is on D0-D3 (low for nibbles 1, 3, ...)
 //   ACK (pin 7, port bit 6): low while the nibble is valid
 // Nibbles (D3..D0, buttons active low):
-//    1: A B C D        2: E1 E2 START SELECT
+//    1: (A or A') (B or B') C D        2: E1 E2 START SELECT
 //    3: Y7-4   4: X7-4   5: throttle 7-4   6: channel 3 7-4
 //    7: Y3-0   8: X3-0   9: throttle 3-0  10: channel 3 3-0
 //   11: A B A' B'     12: 1111
@@ -45,17 +45,19 @@ BYTE JoyPortData[2];
 #define CYBER_NIBBLES		12
 
 typedef struct {
-	int enabled;
-	BYTE throttle;
-	BYTE nibble[CYBER_NIBBLES];
-	int active;			// a report is being sent
-	uint64_t start;		// CPU cycles at which the first nibble's half steps begin
-	unsigned requests;	// reports requested so far (REQ falling edges)
+    int enabled;
+    BYTE throttle;
+    BYTE x, y;
+    uint16_t buttons;
+    BYTE nibble[CYBER_NIBBLES];
+    int active;			// a report is being sent
+    uint64_t start;		// CPU cycles at which the first nibble's half steps begin
+    unsigned requests;	// reports requested so far (REQ falling edges)
 } CyberStick;
 
 static CyberStick cyber[2] = {
-	{ 0, 0x80, { 0 }, 0, 0, 0 },
-	{ 0, 0x80, { 0 }, 0, 0, 0 },
+    { .throttle = 0x80, .x = 0x80, .y = 0x80 },
+    { .throttle = 0x80, .x = 0x80, .y = 0x80 },
 };
 static uint64_t cpu_cycles = 0;		// cycles of the finished CPU slices
 static long cpu_clock_mhz = 10;
@@ -89,12 +91,21 @@ void Joystick_SetLatchShortPress(int enabled)
 	}
 }
 
+void X68000_Joystick_SetCyberInput(BYTE num, BYTE x, BYTE y, uint16_t buttons)
+{
+    if (num > 1) return;
+    cyber[num].x = x;
+    cyber[num].y = y;
+    cyber[num].buttons = buttons & 0x0f3f;
+}
+
 void X68000_Joystick_SetCyberStick(BYTE num, int enabled)
 {
-	if (num > 1) return;
-	cyber[num].enabled = enabled ? 1 : 0;
-	cyber[num].active = 0;
-	s_JoyPendingPress[num] = 0;
+    if (num > 1) return;
+    cyber[num].enabled = enabled ? 1 : 0;
+    X68000_Joystick_SetCyberInput(num, 0x80, 0x80, 0);
+    cyber[num].active = 0;
+    s_JoyPendingPress[num] = 0;
 }
 
 int X68000_Joystick_IsCyberStick(BYTE num)
@@ -112,30 +123,36 @@ unsigned X68000_Joystick_CyberStickRequests(BYTE num)
 	return (num <= 1) ? cyber[num].requests : 0;
 }
 
-// Latches a report from the digital state (stick at full deflection, triggers A/B).
+// Snapshot all channels on REQ. Legacy digital sources still supply full deflection and A/B.
 static void Cyber_Latch(BYTE num, BYTE digital)
 {
-	// digital: X68000 port bits, active low
-	const BYTE y = !(digital & JOY_UP) ? 0x00 : !(digital & JOY_DOWN) ? 0xff : 0x80;
-	const BYTE x = !(digital & JOY_LEFT) ? 0x00 : !(digital & JOY_RIGHT) ? 0xff : 0x80;
-	const BYTE z = cyber[num].throttle;
-	const BYTE ch3 = 0x00;
-	const BYTE a = (digital & JOY_TRG2) ? 1 : 0;	// trigger A (pin 6), 1 = released
-	const BYTE b = (digital & JOY_TRG1) ? 1 : 0;	// trigger B (pin 7)
-	BYTE *n = cyber[num].nibble;
+    CyberStick *c = &cyber[num];
+    const BYTE y = !(digital & JOY_UP) ? 0x00 : !(digital & JOY_DOWN) ? 0xff : c->y;
+    const BYTE x = !(digital & JOY_LEFT) ? 0x00 : !(digital & JOY_RIGHT) ? 0xff : c->x;
+    const BYTE z = c->throttle;
+    const BYTE ch3 = 0x00;
+    uint16_t pressed = c->buttons;
+    if (!(digital & JOY_TRG2)) pressed |= 0x800;
+    if (!(digital & JOY_TRG1)) pressed |= 0x400;
 
-	n[0] = (BYTE)((a << 3) | (b << 2) | 0x03);	// A B C D
-	n[1] = 0x0f;					// E1 E2 START SELECT
-	n[2] = y >> 4;
-	n[3] = x >> 4;
-	n[4] = z >> 4;
-	n[5] = ch3 >> 4;
-	n[6] = y & 0x0f;
-	n[7] = x & 0x0f;
-	n[8] = z & 0x0f;
-	n[9] = ch3 & 0x0f;
-	n[10] = (BYTE)((a << 3) | (b << 2) | 0x03);	// A B A' B'
-	n[11] = 0x0f;
+    // Sharp AJOY.X reads nibbles 11, 1, 2 as one active-low trigger word.
+    // A' and B' also operate the corresponding combined triggers in nibble 1.
+    if (pressed & 0xa00) pressed |= 0x80;
+    if (pressed & 0x500) pressed |= 0x40;
+    const uint16_t triggers = (uint16_t)~pressed;
+    BYTE *n = c->nibble;
+    n[0] = (triggers >> 4) & 0x0f;
+    n[1] = triggers & 0x0f;
+    n[2] = y >> 4;
+    n[3] = x >> 4;
+    n[4] = z >> 4;
+    n[5] = ch3 >> 4;
+    n[6] = y & 0x0f;
+    n[7] = x & 0x0f;
+    n[8] = z & 0x0f;
+    n[9] = ch3 & 0x0f;
+    n[10] = (triggers >> 8) & 0x0f;
+    n[11] = 0x0f;
 }
 
 static BYTE Cyber_Read(BYTE num)

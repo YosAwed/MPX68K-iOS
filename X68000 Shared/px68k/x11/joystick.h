@@ -26,7 +26,9 @@ void FASTCALL Joystick_Update(void);
 void Joystick_SetLatchShortPress(int enabled);
 
 // CYBER STICK (Sharp CZ-8NJ2, Dempa XE-1AJ protocol) in analog mode on a joystick port.
-// The stick and triggers A/B come from X68000_Joystick_Set; the throttle is set separately.
+// X/Y: 0 = left/up, 128 = center, 255 = right/down. Pressed buttons use the
+// AJOY.X trigger positions (bits 11..8 = A B A' B', 5..0 = C D E1 E2 START SELECT).
+void X68000_Joystick_SetCyberInput(BYTE num, BYTE x, BYTE y, uint16_t buttons);
 void X68000_Joystick_SetCyberStick(BYTE num, int enabled);
 int X68000_Joystick_IsCyberStick(BYTE num);
 // Throttle (channel 2): 0x00 = pushed fully forward ... 0xFF = pulled fully back, 0x80 = middle.

@@ -81,7 +81,9 @@ As on real hardware, the X68000 starts with the main memory size stored in SRAM 
 - **LEFT and RIGHT** appear only below the dedicated TRACKPAD area. Hold either button and slide another finger across the pad or screen to drag. Screen gestures remain available without the trackpad unless the virtual joystick is visible.
 - **On-screen keyboard:** a JIS-layout X68000 keyboard with function, editing, cursor, and modifier keys.
 - **Hardware keyboard and game controller:** connect a compatible device and use it as an alternative to touch controls.
-- **CYBER STICK:** the stick and triggers A/B come from the virtual pad or a game controller; on iPhone Duo the throttle follows the hinge, and a THROTTLE indicator appears briefly when it changes. Other devices keep the throttle centered.
+- **CYBER STICK:** select CYBER STICK in the disk menu under Joystick and open the virtual pad. If it shows KEY, tap it to switch to CYB. The left stick has 256 levels per axis and springs back to center. The ten buttons on the right support simultaneous presses. In book posture the stick sits at the bottom left of the left display and the buttons at the bottom right of the right display. C/D sit directly above A/B. On iPhone Duo the throttle follows the hinge, and a THROTTLE indicator appears briefly when it changes. Other devices keep the throttle centered.
+  - On an extended gamepad, use the left stick or the D-pad for full deflection. A/B/X/Y map to A/B/C/D, L1/R1 to E1/E2, L2/R2 to A′/B′ and Menu/Options to START/SELECT where available.
+  - Following [Sharp’s AJOY.X](http://retropc.net/x68000/software/hardware/analog/ajoy/), A′/B′ have independent bits and also activate the combined A/B bits.
 
 ## Build from source
 
