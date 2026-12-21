@@ -550,9 +550,10 @@ final class GameViewController: UIViewController {
     private static let throttleForwardAngle: CGFloat = 170
 
     /// Throttle value for the core: 0x00 = pushed fully forward ... 0xFF = pulled fully back.
-    static func throttle(forHingeDegrees degrees: CGFloat) -> UInt8 {
+    static func throttle(forHingeDegrees degrees: CGFloat?, inverted: Bool) -> UInt8 {
+        guard let degrees else { return 0x80 }
         let forward = (degrees - throttleBackAngle) / (throttleForwardAngle - throttleBackAngle)
-        return UInt8(((1 - min(1, max(0, forward))) * 255).rounded())
+        return UInt8((min(1, max(0, inverted ? forward : 1 - forward)) * 255).rounded())
     }
 
     private func applyCyberStick() {
@@ -572,10 +573,7 @@ final class GameViewController: UIViewController {
     /// `showsHUD` is set for hinge movement, which also skips a single step of sensor wobble.
     private func updateThrottle(showsHUD: Bool = true) {
         guard usesCyberStick else { return }
-        var value = hingeDegrees.map(Self.throttle(forHingeDegrees:)) ?? 0x80
-        if CyberStickSettings.current.invertsThrottle {
-            value = 255 - value
-        }
+        let value = Self.throttle(forHingeDegrees: hingeDegrees, inverted: CyberStickSettings.current.invertsThrottle)
         if showsHUD, abs(Int(value) - Int(currentThrottle)) == 1, value != 0x00, value != 0xFF {
             return
         }
@@ -1311,8 +1309,14 @@ final class GameViewController: UIViewController {
         var frame = panel.convert(surfaceArea.layoutFrame, to: view)
         if isBookPosture && usesCyberStick && !padUsesCursorKeys {
             let safe = view.safeAreaLayoutGuide.layoutFrame
+            let screen = screenController.view.convert(screenController.view.bounds, to: view)
+            let leftEdge = min(screen.maxX, frame.maxX) - safe.minX
+            let rightEdge = max(screen.minX, frame.minX) - safe.minX
+            virtualPad.fold = min(leftEdge, rightEdge)...max(leftEdge, rightEdge)
             frame.origin.x = safe.minX
             frame.size.width = safe.width
+        } else {
+            virtualPad.fold = nil
         }
         if virtualPad.frame != frame { virtualPad.frame = frame }
     }
@@ -1344,10 +1348,8 @@ final class GameViewController: UIViewController {
                     X68000_Key_Up(key)
                 }
             }
-            X68000_Joystick_Set(0, bits & ~directionMask)
-        } else {
-            X68000_Joystick_Set(0, bits)
         }
+        gameScene?.joycontroller?.digitalTouch = padUsesCursorKeys ? bits & ~directionMask : bits
         lastPadBits = bits
     }
 

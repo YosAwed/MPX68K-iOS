@@ -18,6 +18,10 @@ final class VirtualPadView: UIView {
     var onKey: ((UInt32, Bool) -> Void)?
 
     var onCyberChange: ((CyberStickInput) -> Void)?
+    /// Inner edges of the two visible panes in this view's coordinates.
+    var fold: ClosedRange<CGFloat>? {
+        didSet { if fold != oldValue { setNeedsLayout() } }
+    }
     var usesCyberStick = false {
         didSet {
             guard usesCyberStick != oldValue else { return }
@@ -191,7 +195,8 @@ final class VirtualPadView: UIView {
         let bigScale: CGFloat = 1.35, raise: CGFloat = 0.4, pillScale: CGFloat = 0.62, pillWidth: CGFloat = 1.1
         let rowCount: CGFloat = 3 + (primes ? 2 : 0) + (shallow ? 2 : 0)
         let rowUnits: CGFloat = 3 + (primes ? 2 : 0) + (shallow ? 2 * pillWidth : 0)
-        let maxGroupWidth = available.width * 0.59
+        let maxGroupWidth = fold.map { available.maxX - $0.upperBound - margin } ?? (available.width * 0.59)
+        guard maxGroupWidth > (rowCount - 1) * gap else { return }
         let unit = min(50,
                        (maxGroupWidth - (rowCount - 1) * gap) / rowUnits,
                        (maxGroupWidth - 2 * gap) / (1 + 2 * bigScale),
@@ -231,8 +236,9 @@ final class VirtualPadView: UIView {
         }
 
         let groupMinX = cyberButtons.filter { !$0.isHidden }.map(\.frame.minX).min() ?? available.maxX
+        let stickEnd = fold.map { $0.lowerBound - margin } ?? (groupMinX - gap)
         let stickArea = CGRect(x: available.minX, y: available.minY,
-                               width: max(0, groupMinX - gap - available.minX), height: available.height)
+                               width: max(0, stickEnd - available.minX), height: available.height)
         let diameter = min(164, stickArea.width, stickArea.height)
         if cyberSettings.floatingStick {
             // The whole area left of the buttons takes the thumb; the ring rests bottom left.
@@ -293,8 +299,8 @@ private final class DPadControl: UIView {
     private var origin = CGPoint.zero
     private var restingCenter: CGPoint { home ?? CGPoint(x: bounds.midX, y: bounds.midY) }
     private var ringRadius: CGFloat { (ringDiameter ?? bounds.width) / 2 }
-    private(set) var x: UInt8 = 128
-    private(set) var y: UInt8 = 128
+    private(set) var x: Float = 0
+    private(set) var y: Float = 0
     private let crosshair = CAShapeLayer()
     private var trackingTouch: UITouch?
     private let ring = CAShapeLayer()
@@ -365,8 +371,8 @@ private final class DPadControl: UIView {
 
     func reset() {
         trackingTouch = nil
-        x = 128
-        y = 128
+        x = 0
+        y = 0
         bits = 0
         drawRing(at: restingCenter)
         placeKnob(at: restingCenter)
@@ -388,8 +394,8 @@ private final class DPadControl: UIView {
 
         if analog {
             guard radius > 0 else { return }
-            x = CyberStickInput.axis(Float(dx / (radius * 0.6)))
-            y = CyberStickInput.axis(Float(dy / (radius * 0.6)))
+            x = Float(dx / (radius * 0.6))
+            y = Float(dy / (radius * 0.6))
             onChange?()
             return
         }

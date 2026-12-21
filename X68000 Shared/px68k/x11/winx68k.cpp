@@ -822,20 +822,6 @@ WinX68k_Cleanup(void)
 // value; 1500 only worked while the CPU ran 5x over its nominal clock.
 #define CLOCK_SLICE 200
 
-// CPU clock as a ratio num/den MHz. The stock XVI "16 MHz" runs at
-// 50/3 MHz; every other setting is taken as an integer MHz.
-static void WinX68k_ClockRatio(long clockMHz, int *num, int *den)
-{
-    if (clockMHz < 1) clockMHz = 1;
-    if (clockMHz == 16) {
-        *num = 50;
-        *den = 3;
-    } else {
-        *num = (int)clockMHz;
-        *den = 1;
-    }
-}
-
 // Per-field CPU cycle budget at the legacy 10MHz base (the caller rescales
 // by the configured clock), derived from the CRTC registers. Invalid raw
 // register sets occur while a guest writes a mode or restores write-only

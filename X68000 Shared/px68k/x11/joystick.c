@@ -3,6 +3,7 @@
 #include "common.h"
 #include "prop.h"
 #include "joystick.h"
+#include "winx68k.h"
 //#include "winui.h"
 #include "keyboard.h"
 #ifdef __APPLE__
@@ -52,25 +53,24 @@ typedef struct {
 	uint32_t input;
 	BYTE nibble[CYBER_NIBBLES];
 	int active;			// a report is being sent
-	uint64_t start;		// CPU cycles at which the first nibble's half steps begin
+	uint64_t start;		// clock ticks at which the first nibble's half steps begin
 	unsigned requests;	// reports requested so far (REQ falling edges)
-	// Rapid fire, like the panel switches of the XE-1AJ: rapid buttons (bits 15-0) and
-	// held-on buttons (31-16), set together so a latch never sees half an update.
-	uint32_t rapid;
-	unsigned rapid_hz;	// presses per second
-	int rapid_down;		// a rapid button was down at the previous latch
-	uint64_t rapid_start;	// CPU cycles when the rapid buttons went down
+    // One snapshot of the two 12-bit button masks and the 8-bit rate.
+    uint32_t rapid;
+    uint16_t rapid_down;
+    uint64_t rapid_start[12];  // first latch of each button's current press
 } CyberStick;
 
 #define CYBER_INPUT(x, y, buttons)	((uint32_t)(x) | ((uint32_t)(y) << 8) | ((uint32_t)((buttons) & 0x0f3f) << 16))
 #define CYBER_CENTER			CYBER_INPUT(0x80, 0x80, 0)
 
 static CyberStick cyber[2] = {
-	{ .throttle = 0x80, .input = CYBER_CENTER, .rapid_hz = 12 },
-	{ .throttle = 0x80, .input = CYBER_CENTER, .rapid_hz = 12 },
+    { .throttle = 0x80, .input = CYBER_CENTER },
+    { .throttle = 0x80, .input = CYBER_CENTER },
 };
 static uint64_t cpu_cycles = 0;		// cycles of the finished CPU slices
-static long cpu_clock_mhz = 10;
+// One CPU cycle is clock_den ticks, so even the XVI has an integer ticks/us.
+static int clock_num = 10, clock_den = 1;
 
 void Joystick_CPUSliceDone(int cycles)
 {
@@ -79,13 +79,22 @@ void Joystick_CPUSliceDone(int cycles)
 
 void Joystick_SetCPUClockMHz(long mhz)
 {
-	cpu_clock_mhz = (mhz < 1) ? 1 : mhz;
+    int num, den;
+    WinX68k_ClockRatio(mhz, &num, &den);
+    if (num == clock_num && den == clock_den) return;
+    clock_num = num;
+    clock_den = den;
+    // Old timestamps are in a different time base.
+    for (int i = 0; i < 2; ++i) {
+        cyber[i].rapid_down = 0;
+        cyber[i].active = 0;
+    }
 }
 
 static uint64_t Joystick_Now(void)
 {
 	int done = WinX68k_CyclesInSlice();
-	return cpu_cycles + (uint64_t)((done > 0) ? done : 0);
+    return (cpu_cycles + (uint64_t)((done > 0) ? done : 0)) * clock_den;
 }
 
 static BYTE s_JoyData[2] = { 0xff, 0xff };
@@ -112,9 +121,8 @@ void X68000_Joystick_SetCyberRapid(BYTE num, uint16_t rapid, uint16_t hold, unsi
 	if (num > 1) return;
 	if (hz < 1) hz = 1;
 	if (hz > 30) hz = 30;
-	cyber[num].rapid_hz = hz;
-	__atomic_store_n(&cyber[num].rapid, (uint32_t)(rapid & 0x0f3f) | ((uint32_t)(hold & 0x0f3f) << 16),
-		__ATOMIC_RELAXED);
+    const uint32_t settings = (rapid & 0x0f3fu) | ((hold & 0x0f3fu) << 12) | (hz << 24);
+    __atomic_store_n(&cyber[num].rapid, settings, __ATOMIC_RELAXED);
 }
 
 void X68000_Joystick_SetCyberStick(BYTE num, int enabled)
@@ -155,23 +163,25 @@ static void Cyber_Latch(BYTE num, BYTE digital)
 	if (!(digital & JOY_TRG2)) pressed |= 0x800;
 	if (!(digital & JOY_TRG1)) pressed |= 0x400;
 
-	// Rapid fire in emulated time: a held rapid button is pressed for the first half of
-	// each period, counted from when it went down; a held-on button fires untouched.
-	const uint32_t rapid_word = __atomic_load_n(&c->rapid, __ATOMIC_RELAXED);
-	const uint16_t hold = (uint16_t)(rapid_word >> 16);
-	const uint16_t rapid = (uint16_t)rapid_word | hold;
-	pressed |= hold;
-	if (pressed & rapid) {
-		const uint64_t now = Joystick_Now();
-		if (!c->rapid_down) {
-			c->rapid_down = 1;
-			c->rapid_start = now;
-		}
-		const uint64_t half = (uint64_t)cpu_clock_mhz * 1000000u / (2u * c->rapid_hz);
-		if (((now - c->rapid_start) / half) & 1) pressed &= (uint16_t)~rapid;
-	} else {
-		c->rapid_down = 0;
-	}
+    // Each button starts in its own pressed half-period, even while another
+    // trigger is in the released half of AUTO or HOLD.
+    const uint32_t settings = __atomic_load_n(&c->rapid, __ATOMIC_RELAXED);
+    const uint16_t hold = (settings >> 12) & 0xfff;
+    const uint16_t down = (pressed & settings & 0xfff) | hold;
+    pressed |= hold;
+    if (down) {
+        const uint64_t now = Joystick_Now();
+        const unsigned hz = settings >> 24;
+        const uint64_t ticks_per_second = (uint64_t)clock_num * 1000000;
+        for (unsigned i = 0; i < 12; ++i) {
+            const uint16_t bit = 1u << i;
+            if (!(down & bit)) continue;
+            if (!(c->rapid_down & bit)) c->rapid_start[i] = now;
+            const uint64_t elapsed = now - c->rapid_start[i];
+            if ((elapsed * (2 * hz) / ticks_per_second) & 1) pressed &= ~bit;
+        }
+    }
+    c->rapid_down = down;
 
 	// Sharp AJOY.X reads nibbles 11, 1, 2 as one active-low trigger word.
 	// A' and B' also operate the corresponding combined triggers in nibble 1.
@@ -200,7 +210,7 @@ static BYTE Cyber_Read(BYTE num)
 
 	if (c->active) {
 		const uint64_t now = Joystick_Now();
-		const uint64_t half = (uint64_t)CYBER_HALF_STEP_US * (uint64_t)cpu_clock_mhz;
+        const uint64_t half = (uint64_t)CYBER_HALF_STEP_US * clock_num;
 		if (now >= c->start) {
 			const uint64_t phase = (now - c->start) / half;
 			const uint64_t step = phase >> 1;
@@ -278,7 +288,7 @@ void FASTCALL Joystick_Write(BYTE num, BYTE data)
 		if (cyber[num].enabled && JoyPortData[num] && !data) {
 			Cyber_Latch(num, s_JoyData[num]);
 			cyber[num].start = Joystick_Now()
-				+ (uint64_t)CYBER_START_US * (uint64_t)cpu_clock_mhz;
+                + (uint64_t)CYBER_START_US * clock_num;
 			cyber[num].active = 1;
 			cyber[num].requests++;
 		}
