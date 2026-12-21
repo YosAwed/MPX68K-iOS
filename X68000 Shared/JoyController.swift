@@ -55,10 +55,28 @@ class JoyController {
     }
 
     func joystickModeChanged() {
+        let active = activeController
         resetControllerInput()
-        if let controller = activeController {
-            registerGameController(controller)
+        // Only the active controller drives a CYBER STICK. Unbind the others so their
+        // digital handlers from the standard mode cannot force the stick to full deflection;
+        // back in the standard mode every controller works again. The active one goes last.
+        let cyber = X68000_Joystick_IsCyberStick(0) != 0
+        for controller in GCController.controllers() where controller !== active {
+            if cyber {
+                clearHandlers(controller)
+            } else {
+                registerGameController(controller)
+            }
         }
+        if let active {
+            registerGameController(active)
+        }
+    }
+
+    private func clearHandlers(_ controller: GCController) {
+        let profile = controller.physicalInputProfile
+        profile.buttons.values.forEach { $0.valueChangedHandler = nil }
+        profile.dpads.values.forEach { $0.valueChangedHandler = nil }
     }
 
     private func resetControllerInput() {
@@ -204,6 +222,9 @@ class JoyController {
 #endif
         #if os(iOS)
         if activeController !== gameController {
+            if X68000_Joystick_IsCyberStick(0) != 0, let previous = activeController {
+                clearHandlers(previous)
+            }
             resetControllerInput()
             activeController = gameController
         }
