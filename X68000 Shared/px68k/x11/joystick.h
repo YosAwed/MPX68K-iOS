@@ -30,6 +30,9 @@ void Joystick_SetLatchShortPress(int enabled);
 // AJOY.X trigger positions (bits 11..8 = A B A' B', 5..0 = C D E1 E2 START SELECT).
 void X68000_Joystick_SetCyberInput(BYTE num, BYTE x, BYTE y, uint16_t buttons);
 void X68000_Joystick_SetCyberStick(BYTE num, int enabled);
+// Rapid fire like the stick's own switches: buttons in `rapid` alternate while held, buttons in
+// `hold` fire without being held (same bit positions as above). hz: presses per second (1-30).
+void X68000_Joystick_SetCyberRapid(BYTE num, uint16_t rapid, uint16_t hold, unsigned hz);
 int X68000_Joystick_IsCyberStick(BYTE num);
 // Throttle (channel 2): 0x00 = pushed fully forward ... 0xFF = pulled fully back, 0x80 = middle.
 void X68000_Joystick_SetThrottle(BYTE num, BYTE value);

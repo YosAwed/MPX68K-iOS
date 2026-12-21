@@ -36,6 +36,17 @@ final class VirtualPadView: UIView {
         return layout.map { PadButton(title: $0.0, trigger: $0.1) }
     }()
     private var cyberState = CyberStickInput()
+    /// Rapid-fire badges on A/B, the floating stick and whether A′/B′ are shown.
+    var cyberSettings = CyberStickSettings.current {
+        didSet {
+            guard cyberSettings != oldValue else { return }
+            applyCyberSettings()
+        }
+    }
+
+    private func cyberButton(_ trigger: CyberStickInput.Button) -> PadButton {
+        cyberButtons.first { $0.trigger == trigger }!
+    }
 
     /// Key mode: A/B are replaced by Z, X, C, SPACE along the bottom and RETURN on the right.
     var usesKeys = false {
@@ -125,6 +136,7 @@ final class VirtualPadView: UIView {
         joyConstraints = [dpad.bottomAnchor.constraint(equalTo: guide.bottomAnchor, constant: -24)]
         keyConstraints = [dpad.bottomAnchor.constraint(equalTo: keyRow.topAnchor, constant: -16)]
         applyMode()
+        applyCyberSettings()
     }
 
     required init?(coder: NSCoder) {
@@ -133,7 +145,11 @@ final class VirtualPadView: UIView {
 
     private func applyMode() {
         stick.isHidden = !showsCyberStick
-        cyberButtons.forEach { $0.isHidden = !showsCyberStick }
+        let showsPrimes = cyberSettings.showsPrimeButtons
+        cyberButtons.forEach { button in
+            let isPrime = button.trigger == .aPrime || button.trigger == .bPrime
+            button.isHidden = !showsCyberStick || (isPrime && !showsPrimes)
+        }
         dpad.isHidden = showsCyberStick
         buttonA.isHidden = usesKeys || showsCyberStick
         buttonB.isHidden = usesKeys || showsCyberStick
@@ -142,6 +158,19 @@ final class VirtualPadView: UIView {
         keyReturn.isHidden = !usesKeys
         NSLayoutConstraint.deactivate(usesKeys ? joyConstraints : keyConstraints)
         NSLayoutConstraint.activate(usesKeys ? keyConstraints : joyConstraints)
+    }
+
+    private func applyCyberSettings() {
+        stick.floating = cyberSettings.floatingStick
+        stick.reset()
+        cyberButton(.a).badge = cyberSettings.fireA.badge
+        cyberButton(.b).badge = cyberSettings.fireB.badge
+        if !cyberSettings.showsPrimeButtons {
+            cyberButton(.aPrime).reset()
+            cyberButton(.bPrime).reset()
+        }
+        updateCyberInput()
+        applyMode()
     }
 
     override func layoutSubviews() {
@@ -153,37 +182,68 @@ final class VirtualPadView: UIView {
         let gap = min(8, area.width * 0.018, area.height * 0.04)
         let available = area.insetBy(dx: margin, dy: margin)
 
-        // Count from the bottom right so A/B and C/D stay within the same thumb's
-        // reach even on the wide inner display. Use one less row in shallow panels.
+        // The right thumb rests on A and B, the stick's own triggers, so they are the big
+        // ones. D / E1 / E2 (on the throttle of the real thing) form a row above them, C (only
+        // on the panel) sits beside B, START / SELECT are small pills above the row, or at its
+        // left end in shallow panels. A′ / B′, when shown, extend the row to the left.
         let shallow = available.height < 190
-        let columns: CGFloat = shallow ? 4 : 3
-        let rows: CGFloat = shallow ? 2 : 3
-        let width = min(62, (available.width * 0.59 + gap) / columns - gap)
-        let height = min(width, (available.height - rows * gap) / (rows + 0.75))
-        let stepX = width + gap
-        let stepY = height + gap
-        let groupWidth = columns * stepX - gap
-        let diameter = min(164, available.width - groupWidth - 2 * gap, available.height)
-        stick.frame = CGRect(x: available.minX, y: available.maxY - diameter,
-                             width: diameter, height: diameter)
+        let primes = cyberSettings.showsPrimeButtons
+        let bigScale: CGFloat = 1.35, raise: CGFloat = 0.4, pillScale: CGFloat = 0.62, pillWidth: CGFloat = 1.1
+        let rowCount: CGFloat = 3 + (primes ? 2 : 0) + (shallow ? 2 : 0)
+        let rowUnits: CGFloat = 3 + (primes ? 2 : 0) + (shallow ? 2 * pillWidth : 0)
+        let maxGroupWidth = available.width * 0.59
+        let unit = min(50,
+                       (maxGroupWidth - (rowCount - 1) * gap) / rowUnits,
+                       (maxGroupWidth - 2 * gap) / (1 + 2 * bigScale),
+                       shallow
+                           ? (available.height - gap) / (1 + bigScale * (1 + raise))
+                           : (available.height - 2 * gap) / (pillScale + 1 + bigScale * (1 + raise)))
+        let big = unit * bigScale
+        let pillHeight = unit * pillScale
 
-        let menuWidth = (groupWidth - gap) / 2
-        let menuHeight = min(44, height * 0.75)
-        for (index, button) in cyberButtons.prefix(2).enumerated() {
-            button.frame = CGRect(x: available.maxX - groupWidth + CGFloat(index) * (menuWidth + gap),
-                                  y: available.maxY - rows * stepY - menuHeight,
-                                  width: menuWidth, height: menuHeight)
+        let a = CGRect(x: available.maxX - big, y: available.maxY - big, width: big, height: big)
+        let b = CGRect(x: a.minX - gap - big, y: available.maxY - big * (1 + raise), width: big, height: big)
+        let c = CGRect(x: b.minX - gap - unit, y: available.maxY - unit, width: unit, height: unit)
+        cyberButton(.a).frame = a
+        cyberButton(.b).frame = b
+        cyberButton(.c).frame = c
+
+        let rowY = b.minY - gap - unit
+        var x = available.maxX
+        var row: [CyberStickInput.Button] = [.e2, .e1, .d]
+        if primes { row += [.bPrime, .aPrime] }
+        for trigger in row {
+            x -= unit
+            cyberButton(trigger).frame = CGRect(x: x, y: rowY, width: unit, height: unit)
+            x -= gap
         }
-        // A, B, C, D, A′, B′, E1, E2.
-        let positions: [(CGFloat, CGFloat)] = [
-            (0, 0), (1, 0), (0, 1), (1, 1),
-            shallow ? (2, 0) : (0, 2), shallow ? (2, 1) : (1, 2),
-            (columns - 1, 1), (columns - 1, 0)
-        ]
-        for (button, position) in zip(cyberButtons.dropFirst(2), positions) {
-            button.frame = CGRect(x: available.maxX - width - position.0 * stepX,
-                                  y: available.maxY - height - position.1 * stepY,
-                                  width: width, height: height)
+        let pillY: CGFloat
+        if shallow {
+            pillY = rowY + (unit - pillHeight) / 2
+        } else {
+            x = available.maxX
+            pillY = rowY - gap - pillHeight
+        }
+        for trigger in [CyberStickInput.Button.start, .select] {
+            x -= unit * pillWidth
+            cyberButton(trigger).frame = CGRect(x: x, y: pillY, width: unit * pillWidth, height: pillHeight)
+            x -= gap
+        }
+
+        let groupMinX = cyberButtons.filter { !$0.isHidden }.map(\.frame.minX).min() ?? available.maxX
+        let stickArea = CGRect(x: available.minX, y: available.minY,
+                               width: max(0, groupMinX - gap - available.minX), height: available.height)
+        let diameter = min(164, stickArea.width, stickArea.height)
+        if cyberSettings.floatingStick {
+            // The whole area left of the buttons takes the thumb; the ring rests bottom left.
+            stick.frame = stickArea
+            stick.ringDiameter = diameter
+            stick.home = CGPoint(x: diameter / 2, y: stickArea.height - diameter / 2)
+        } else {
+            stick.frame = CGRect(x: available.minX, y: available.maxY - diameter,
+                                 width: diameter, height: diameter)
+            stick.ringDiameter = nil
+            stick.home = nil
         }
     }
 
@@ -225,6 +285,14 @@ private final class DPadControl: UIView {
     var onChange: (() -> Void)?
     private(set) var bits: UInt8 = 0
     private let analog: Bool
+    /// Analog only: the ring moves to where the thumb lands.
+    var floating = false
+    /// Ring size and resting centre (own coordinates); nil: the bounds.
+    var ringDiameter: CGFloat? { didSet { setNeedsLayout() } }
+    var home: CGPoint? { didSet { setNeedsLayout() } }
+    private var origin = CGPoint.zero
+    private var restingCenter: CGPoint { home ?? CGPoint(x: bounds.midX, y: bounds.midY) }
+    private var ringRadius: CGFloat { (ringDiameter ?? bounds.width) / 2 }
     private(set) var x: UInt8 = 128
     private(set) var y: UInt8 = 128
     private let crosshair = CAShapeLayer()
@@ -259,24 +327,35 @@ private final class DPadControl: UIView {
 
     override func layoutSubviews() {
         super.layoutSubviews()
-        if analog {
-            let path = UIBezierPath()
-            path.move(to: CGPoint(x: bounds.midX, y: 0))
-            path.addLine(to: CGPoint(x: bounds.midX, y: bounds.maxY))
-            path.move(to: CGPoint(x: 0, y: bounds.midY))
-            path.addLine(to: CGPoint(x: bounds.maxX, y: bounds.midY))
-            crosshair.path = path.cgPath
-        }
-        ring.path = UIBezierPath(ovalIn: bounds.insetBy(dx: 1, dy: 1)).cgPath
         if let touch = trackingTouch, analog {
+            drawRing(at: floating ? origin : restingCenter)
             track(touch)
         } else {
-            placeKnob(at: CGPoint(x: bounds.midX, y: bounds.midY))
+            drawRing(at: restingCenter)
+            placeKnob(at: restingCenter)
         }
     }
 
+    private func drawRing(at center: CGPoint) {
+        let radius = ringRadius
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        if analog {
+            let path = UIBezierPath()
+            path.move(to: CGPoint(x: center.x, y: center.y - radius))
+            path.addLine(to: CGPoint(x: center.x, y: center.y + radius))
+            path.move(to: CGPoint(x: center.x - radius, y: center.y))
+            path.addLine(to: CGPoint(x: center.x + radius, y: center.y))
+            crosshair.path = path.cgPath
+        }
+        ring.path = UIBezierPath(ovalIn: CGRect(x: center.x - radius, y: center.y - radius,
+                                                width: radius * 2, height: radius * 2)
+                                    .insetBy(dx: 1, dy: 1)).cgPath
+        CATransaction.commit()
+    }
+
     private func placeKnob(at point: CGPoint) {
-        let radius = bounds.width * 0.2
+        let radius = ringRadius * 0.4
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         knob.path = UIBezierPath(ovalIn: CGRect(x: point.x - radius, y: point.y - radius,
@@ -289,15 +368,16 @@ private final class DPadControl: UIView {
         x = 128
         y = 128
         bits = 0
-        placeKnob(at: CGPoint(x: bounds.midX, y: bounds.midY))
+        drawRing(at: restingCenter)
+        placeKnob(at: restingCenter)
     }
 
     private func track(_ touch: UITouch) {
         let point = touch.location(in: self)
-        let center = CGPoint(x: bounds.midX, y: bounds.midY)
+        let center = analog && floating ? origin : restingCenter
         let dx = point.x - center.x
         let dy = point.y - center.y
-        let radius = bounds.width / 2
+        let radius = ringRadius
         let distance = hypot(dx, dy)
 
         let clamped = min(distance, radius * 0.6)
@@ -344,6 +424,10 @@ private final class DPadControl: UIView {
     override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent?) {
         guard trackingTouch == nil, let touch = touches.first else { return }
         trackingTouch = touch
+        if analog && floating {
+            origin = touch.location(in: self)
+            drawRing(at: origin)
+        }
         feedback.prepare()
         track(touch)
     }
@@ -370,7 +454,16 @@ private final class PadButton: UIView {
     var onChange: (() -> Void)?
     private let bit: UInt16
     private(set) var bits: UInt16 = 0
-    private let trigger: CyberStickInput.Button?
+    let trigger: CyberStickInput.Button?
+    /// Small text under the letter (the rapid-fire mode of A / B).
+    var badge: String? {
+        didSet {
+            badgeLabel.text = badge
+            badgeLabel.isHidden = badge == nil
+            accessibilityValue = badge
+        }
+    }
+    private let badgeLabel = UILabel()
     private let circle = CAShapeLayer()
     private let label = UILabel()
     private let feedback = UIImpactFeedbackGenerator(style: .light)
@@ -396,9 +489,17 @@ private final class PadButton: UIView {
         label.textAlignment = .center
         label.translatesAutoresizingMaskIntoConstraints = false
         addSubview(label)
+        badgeLabel.font = .systemFont(ofSize: 10, weight: .bold)
+        badgeLabel.textColor = .systemYellow
+        badgeLabel.textAlignment = .center
+        badgeLabel.isHidden = true
+        badgeLabel.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(badgeLabel)
         NSLayoutConstraint.activate([
             label.centerXAnchor.constraint(equalTo: centerXAnchor),
             label.centerYAnchor.constraint(equalTo: centerYAnchor),
+            badgeLabel.centerXAnchor.constraint(equalTo: centerXAnchor),
+            badgeLabel.topAnchor.constraint(equalTo: label.bottomAnchor, constant: -3),
         ])
         isAccessibilityElement = true
         accessibilityLabel = "\(title)ボタン"
@@ -433,6 +534,7 @@ private final class PadButton: UIView {
             let color: UIColor = trigger == .a || trigger == .b ? .systemRed : .darkGray
             circle.fillColor = pressed ? UIColor.white.cgColor : color.withAlphaComponent(0.8).cgColor
             label.textColor = pressed ? .black : .white
+            badgeLabel.textColor = pressed ? .black : .systemYellow
         } else {
             circle.fillColor = UIColor.white.withAlphaComponent(pressed ? 0.45 : 0.08).cgColor
         }
