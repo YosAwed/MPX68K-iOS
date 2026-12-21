@@ -48,6 +48,20 @@ extern const BYTE PrgTitle[];
 extern int realdisp_w, realdisp_h;
 #endif
 
+// CPU clock as a ratio num/den MHz. The stock XVI "16 MHz" runs at
+// 50/3 MHz; every other setting is taken as an integer MHz.
+static inline void WinX68k_ClockRatio(long clockMHz, int *num, int *den)
+{
+    if (clockMHz < 1) clockMHz = 1;
+    if (clockMHz == 16) {
+        *num = 50;
+        *den = 3;
+    } else {
+        *num = (int)clockMHz;
+        *den = 1;
+    }
+}
+
 int WinX68k_Reset(void);
 int X68000_GetStorageBusMode(void);
 int X68000_SCSIU_Connect(void);

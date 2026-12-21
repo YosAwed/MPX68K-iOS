@@ -11,10 +11,12 @@ void X68000_Joystick_Set(BYTE num, BYTE data);   /* joystick.c, used by the app 
 
 /* Emulated CPU: cycles of the running slice; the "main loop" below closes slices. */
 static int in_slice = 0;
+static uint64_t elapsed_cycles = 0;
 int WinX68k_CyclesInSlice(void) { return in_slice; }
 
 static void run(int cycles)
 {
+    elapsed_cycles += cycles;
 	in_slice += cycles;
 	if (in_slice >= 1000) {         /* a slice ends now and then, mid-report too */
 		Joystick_CPUSliceDone(in_slice);
@@ -155,6 +157,56 @@ static void check_rapid(void)
 	assert(read_pressed() == 0);
 }
 
+/* One button's off half must not swallow the first press of another. */
+static void check_staggered_rapid(void)
+{
+    const unsigned a = 0x800, b = 0x400;
+    const unsigned rates[] = { 8, 12, 16 };
+    Joystick_SetCPUClockMHz(24);
+    for (int i = 0; i < 3; ++i) {
+        const int half = 24000000 / (2 * rates[i]);
+        for (int hold = 0; hold <= 1; ++hold) {
+            unsigned held = hold ? 0 : a;
+            X68000_Joystick_SetCyberRapid(0, held | b, hold ? a : 0, rates[i]);
+            X68000_Joystick_SetCyberInput(0, 128, 128, held);
+            assert(read_pressed() == a);
+            run(half + half / 5);
+            X68000_Joystick_SetCyberInput(0, 128, 128, held | b);
+            assert(read_pressed() == b);
+            run(240000);  /* release after 10 ms, still during A's off half */
+            X68000_Joystick_SetCyberInput(0, 128, 128, held);
+            assert(read_pressed() == 0);
+            X68000_Joystick_SetCyberInput(0, 128, 128, held | b);
+            assert(read_pressed() == b);
+            run(half);
+            assert(read_pressed() == a);
+            X68000_Joystick_SetCyberRapid(0, 0, 0, rates[i]);
+            X68000_Joystick_SetCyberInput(0, 128, 128, 0);
+            assert(read_pressed() == 0);
+        }
+    }
+}
+
+/* The XVI spends 200 million cycles on 12 seconds, including the time the
+ * driver spends reading the port. Sample the middle of every half-period. */
+static void check_xvi_rapid(void)
+{
+    Joystick_SetCPUClockMHz(16);
+    for (unsigned hz = 8; hz <= 16; hz += 4) {
+        X68000_Joystick_SetCyberRapid(0, 0, 0x800, hz);
+        const uint64_t start = elapsed_cycles;
+        assert(read_pressed() == 0x800);
+        for (unsigned i = 0; i < 24 * hz; ++i) {
+            const uint64_t sample = start + (2 * i + 1) * 200000000ULL / (48 * hz);
+            assert(sample > elapsed_cycles);
+            run((int)(sample - elapsed_cycles));
+            assert(read_pressed() == ((i & 1) ? 0 : 0x800));
+        }
+        X68000_Joystick_SetCyberRapid(0, 0, 0, hz);
+        assert(read_pressed() == 0);
+    }
+}
+
 int main(void)
 {
 	BYTE nib[12];
@@ -210,6 +262,8 @@ int main(void)
 
 	check_analog_input();
 	check_rapid();
+    check_staggered_rapid();
+    check_xvi_rapid();
 	X68000_Joystick_Set(0, JOY_UP);
 
 	/* Switching it off returns to the digital joystick (pin 8 low selects the

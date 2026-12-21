@@ -27,22 +27,18 @@ struct CyberStickInput: Equatable {
         case c = 0x20, d = 0x10, e1 = 8, e2 = 4, start = 2, select = 1
     }
 
-    var x: UInt8 = 128
-    var y: UInt8 = 128
+    var x: Float = 0
+    var y: Float = 0
     var buttons: UInt16 = 0
 
-    // Input increases to the right and down. Leave a small dead zone for drift.
-    static func axis(_ value: Float) -> UInt8 {
-        let amount = min(1, max(0, (abs(value) - 0.08) / 0.92))
+    // Invert before quantizing: there are 128 steps below centre and only 127 above.
+    static func axis(_ value: Float, gain: Float) -> UInt8 {
+        let amount = min(1, max(0, (abs(value) - 0.08) / 0.92) * gain)
         return UInt8((128 + amount * (value < 0 ? -128 : 127)).rounded())
     }
 
-    /// Applies the stick's movement multiplier and up/down reversal to one axis.
-    static func shape(_ value: UInt8, gain: Float, inverted: Bool) -> UInt8 {
-        guard value != 128 || inverted else { return value }
-        var offset = (Float(value) - 128) * gain
-        if inverted { offset = -offset }
-        return UInt8(min(255, max(0, 128 + offset)).rounded())
+    var isDeflected: Bool {
+        abs(x) > 0.08 || abs(y) > 0.08
     }
 }
 
@@ -142,7 +138,18 @@ struct CyberStickSettings: Equatable {
 
 class JoyController {
     #if os(iOS)
-    private let rapidTimers = NSHashTable<Timer>.weakObjects()
+    // Keep each digital source separate so disconnecting or releasing one
+    // cannot cancel the same button held on another pad.
+    private struct DigitalInput {
+        var bits: UInt8 = 0
+        var rapid: UInt8 = 0
+    }
+    private var digitalPads: [ObjectIdentifier: DigitalInput] = [:]
+    private var rapidTimers: [UInt8: Timer] = [:]
+    private var rapidBits: UInt8 = 0
+    var digitalTouch: UInt8 = 0 {
+        didSet { sendDigitalInput() }
+    }
     private weak var activeController: GCController?
     private var cyberGamepad = CyberStickInput()
     var cyberTouch = CyberStickInput() {
@@ -156,26 +163,24 @@ class JoyController {
 
     private func sendCyberInput() {
         guard X68000_Joystick_IsCyberStick(0) != 0 else { return }
-        let stick = cyberTouch.x != 128 || cyberTouch.y != 128 ? cyberTouch : cyberGamepad
+        let stick = cyberTouch.isDeflected ? cyberTouch : cyberGamepad
         let settings = CyberStickSettings.current
+        let y = settings.invertsStickY ? -stick.y : stick.y
         X68000_Joystick_SetCyberInput(0,
-                                      CyberStickInput.shape(stick.x, gain: settings.stickGain, inverted: false),
-                                      CyberStickInput.shape(stick.y, gain: settings.stickGain,
-                                                            inverted: settings.invertsStickY),
+                                      CyberStickInput.axis(stick.x, gain: settings.stickGain),
+                                      CyberStickInput.axis(y, gain: settings.stickGain),
                                       cyberTouch.buttons | cyberGamepad.buttons)
     }
 
     func joystickModeChanged() {
-        let active = activeController
+        let controllers = GCController.controllers()
+        let active = activeController ?? controllers.first
         resetControllerInput()
-        // Only the active controller drives a CYBER STICK. Unbind the others so their
-        // digital handlers from the standard mode cannot force the stick to full deflection;
-        // back in the standard mode every controller works again. The active one goes last.
+        // Remove handlers for the previous mode, including buttons with no new mapping.
         let cyber = X68000_Joystick_IsCyberStick(0) != 0
-        for controller in GCController.controllers() where controller !== active {
-            if cyber {
-                clearHandlers(controller)
-            } else {
+        for controller in controllers {
+            clearHandlers(controller)
+            if !cyber && controller !== active {
                 registerGameController(controller)
             }
         }
@@ -191,12 +196,72 @@ class JoyController {
     }
 
     private func resetControllerInput() {
-        rapidTimers.allObjects.forEach { $0.invalidate() }
-        rapidTimers.removeAllObjects()
-        joydata = 0
-        X68000_Joystick_Set(0, 0)
+        digitalPads.removeAll()
+        sendDigitalInput()
         cyberGamepad = CyberStickInput()
         sendCyberInput()
+    }
+
+    private func sendDigitalInput() {
+        var bits = digitalTouch
+        var rapid: UInt8 = 0
+        for input in digitalPads.values {
+            bits |= input.bits
+            rapid |= input.rapid
+        }
+        for trigger in [JOY_TRG2, JOY_TRG1] {
+            if rapid & trigger == 0 {
+                rapidTimers.removeValue(forKey: trigger)?.invalidate()
+                rapidBits &= ~trigger
+            } else if rapidTimers[trigger] == nil {
+                rapidBits |= trigger
+                rapidTimers[trigger] = Timer.scheduledTimer(withTimeInterval: RAPID_FIRE_INTERVAL,
+                                                            repeats: true) { [weak self] timer in
+                    guard let self else { timer.invalidate(); return }
+                    self.rapidBits ^= trigger
+                    self.sendDigitalInput()
+                }
+            }
+        }
+        joydata = bits | rapidBits
+        X68000_Joystick_Set(0, joydata)
+    }
+
+    // Sample held inputs on binding as well as on change. GameController doesn't
+    // deliver a new press just because the emulated joystick changed modes.
+    private func updateDigitalPad(_ controller: GCController) {
+        let id = ObjectIdentifier(controller)
+        guard digitalPads[id] != nil else { return }
+        var input = DigitalInput()
+        if let pad = controller.extendedGamepad {
+            let dpad = pad.dpad
+            let direction = dpad.xAxis.value != 0 || dpad.yAxis.value != 0 ? dpad : pad.leftThumbstick
+            input.bits = digitalDirection(direction)
+            if pad.buttonA.isPressed || pad.leftTrigger.isPressed || pad.rightTrigger.isPressed {
+                input.bits |= JOY_TRG2
+            }
+            if pad.buttonB.isPressed || pad.leftShoulder.isPressed || pad.rightShoulder.isPressed {
+                input.bits |= JOY_TRG1
+            }
+            if pad.buttonX.isPressed { input.rapid |= JOY_TRG2 }
+            if pad.buttonY.isPressed { input.rapid |= JOY_TRG1 }
+        } else if let pad = controller.microGamepad {
+            input.bits = digitalDirection(pad.dpad)
+            if pad.buttonA.isPressed { input.bits |= JOY_TRG2 }
+            if pad.buttonX.isPressed { input.bits |= JOY_TRG1 }
+        }
+        digitalPads[id] = input
+        sendDigitalInput()
+    }
+
+    private func digitalDirection(_ direction: GCControllerDirectionPad) -> UInt8 {
+        let x = direction.xAxis.value, y = direction.yAxis.value
+        var bits: UInt8 = 0
+        if x < -0.5 { bits |= JOY_LEFT }
+        if x > 0.5 { bits |= JOY_RIGHT }
+        if y < -0.5 { bits |= JOY_DOWN }
+        if y > 0.5 { bits |= JOY_UP }
+        return bits
     }
 
     private func bindCyberStick(_ pad: GCExtendedGamepad) {
@@ -210,8 +275,8 @@ class JoyController {
             guard let self, let pad, pad === self.activeController?.extendedGamepad else { return }
             let dpad = pad.dpad
             let stick = dpad.xAxis.value != 0 || dpad.yAxis.value != 0 ? dpad : pad.leftThumbstick
-            self.cyberGamepad.x = CyberStickInput.axis(stick.xAxis.value)
-            self.cyberGamepad.y = CyberStickInput.axis(-stick.yAxis.value)
+            self.cyberGamepad.x = stick.xAxis.value
+            self.cyberGamepad.y = -stick.yAxis.value
             self.sendCyberInput()
         }
         pad.leftThumbstick.valueChangedHandler = updateStick
@@ -271,10 +336,14 @@ class JoyController {
             self, selector: #selector(self.handleControllerDidDisconnect),
             name: NSNotification.Name.GCControllerDidDisconnect, object: nil)
         
+        #if os(iOS)
+        joystickModeChanged()
+        #else
         guard let controller = GCController.controllers().first else {
             return
         }
         registerGameController(controller)
+        #endif
     }
     
     // Notification: Connection
@@ -301,13 +370,24 @@ class JoyController {
         }
         
         #if os(iOS)
+        clearHandlers(gameController)
+        digitalPads.removeValue(forKey: ObjectIdentifier(gameController))
+        sendDigitalInput()
         guard gameController === activeController else { return }
-        #endif
+        let replacement = GCController.controllers().first { $0 !== gameController }
+        if X68000_Joystick_IsCyberStick(0) != 0 {
+            unregisterGameController()
+            if let replacement { registerGameController(replacement) }
+        } else {
+            activeController = replacement
+        }
+        #else
         unregisterGameController()
 
         for controller: GCController in GCController.controllers() where gameController != controller {
             registerGameController(controller)
         }
+        #endif
     }
 
     // Connection
@@ -335,8 +415,8 @@ class JoyController {
         if activeController !== gameController {
             if X68000_Joystick_IsCyberStick(0) != 0, let previous = activeController {
                 clearHandlers(previous)
+                resetControllerInput()
             }
-            resetControllerInput()
             activeController = gameController
         }
         if X68000_Joystick_IsCyberStick(0) != 0, let pad = gameController.extendedGamepad {
@@ -345,7 +425,7 @@ class JoyController {
         }
         #endif
         infoLog("Game controller connected", category: .input)
-        infoLog("Name: \(gameController.vendorName!)", category: .input)
+        infoLog("Name: \(gameController.vendorName ?? gameController.productCategory)", category: .input)
         infoLog("Category: \(gameController.productCategory)", category: .input)
 //        print("PlayerIndex: \(gameController.playerIndex)")
         
@@ -397,7 +477,22 @@ class JoyController {
             
             buttonMenu = gamepad.buttonMenu
         }
-#if true
+        #if os(iOS)
+        let update = { [weak self, weak gameController] in
+            guard let self, let gameController else { return }
+            self.updateDigitalPad(gameController)
+        }
+        for pad in [directionPad, leftThumbstick] {
+            pad?.valueChangedHandler = { _, _, _ in update() }
+        }
+        for button in [buttonA, buttonB, buttonX, buttonY, leftShoulder, rightShoulder, leftTrigger, rightTrigger] {
+            button?.valueChangedHandler = { _, _, _ in update() }
+        }
+        buttonMenu?.valueChangedHandler = buttonResetScene()
+        buttonOptions?.valueChangedHandler = buttonPutBox()
+        digitalPads[ObjectIdentifier(gameController)] = DigitalInput()
+        update()
+        #else
         // Direction Pad
         directionPad!.valueChangedHandler = directionPadValue()
                 
@@ -516,9 +611,6 @@ class JoyController {
                     selector: #selector(JoyController.rapidFire),
                     userInfo: trigger,
                     repeats: true)
-                #if os(iOS)
-                self.rapidTimers.add(timer)
-                #endif
             } else {
                 timer?.invalidate() // 停止
             }
