@@ -92,9 +92,15 @@ mainloop:
         lea     s_btn(%pc),%a1
         bsr     print
         lea     nib(%pc),%a0
-        move.b  (%a0),%d0               | nibble 1: A B C D, active low
-        ror.l   #4,%d0
-        moveq   #0,%d3
+        moveq   #0,%d0                  | AJOY.X trigger word, active low
+        move.b  10(%a0),%d0
+        lsl.w   #4,%d0
+        or.b    (%a0),%d0
+        lsl.w   #4,%d0
+        or.b    1(%a0),%d0
+        swap    %d0
+        rol.l   #4,%d0
+        moveq   #2,%d3
         bsr     printhex
 | ---- line 7: counters -------------------------------------------------
         moveq   #0,%d1
@@ -207,7 +213,7 @@ s_z:     .asciz "  THROTTLE $"
 s_bar:   .ascii "  ["
 bar:     .space 18
 s_nib:   .asciz "Nibbles "
-s_btn:   .asciz "  A B C D (0=on) $"
+s_btn:   .asciz "  AJOY (0=on) $"
 s_ok:    .asciz "Reports $"
 s_err:   .asciz "  timeouts $"
         .even

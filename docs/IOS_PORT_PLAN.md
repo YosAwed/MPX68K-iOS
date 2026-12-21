@@ -258,8 +258,11 @@ iPhoneOS 27.0 SDK（arm64, `-DHAVE_C68K -DTARGET_IOS`）で `clang -fsyntax-only
 - シミュレータはヒンジの途中の角度を出さないので、Debug ビルドをシミュレータで動かすときだけ画面左上に
   「HINGE」スライダー（0〜180°、本物のヒンジと同じ `applyHingeAngle` を通る）と「CRT」ボタンを出す。
   実機では Debug ビルドでも出さない（`#if DEBUG && targetEnvironment(simulator)`）。
-- スティックとトリガー A / B は今までのジョイスティック入力（仮想パッド、ゲームコントローラ）から作る。
-  十字は端まで倒した値（$00 / $80 / $FF）になる。
+- 2026-12-21 に CYB 専用の仮想パッドを追加。上下左右は 8 ビットで、A / B / C / D / E1 / E2 / START / SELECT / A′ / B′ は独立。
+  KEY 表示中は従来のキー入力を維持する。本の持ち方では CYB だけパッドを左右の画面にまたがって配置し、両端の下に操作を分ける。外付けコントローラの割り当ては README.ja.md を参照。
+  JoyController がタッチと外付けの押下を合成し、方向はタッチで倒している間だけそちらを優先する。
+  X68000_Joystick_SetCyberInput で X/Y とボタンを渡し、REQ の立ち下がりでスロットルと一緒に取り込む。
+  [シャープの AJOY.X](http://retropc.net/x68000/software/hardware/analog/ajoy/) が読む 1 ニブル目に A/A′ と B/B′ の論理和、11 ニブル目にそれぞれの状態を返す。
 - コア（`x11/joystick.c`、macOS の動作は変わらない。既定はオフ）:
   - 手順は MAME の `micomxe1a.cpp`（Dempa XE-1A 系、BSD-3-Clause）のとおり。REQ（ピン 8、ポート C ビット 4 / 5）の
     立ち下がりでそのときの状態を取り込み、50 µs 後から 10 µs ごとに「L/H 切り替え（ACK = H）」「データ（ACK = L）」を
