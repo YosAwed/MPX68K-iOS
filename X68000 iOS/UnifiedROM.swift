@@ -53,7 +53,7 @@ enum UnifiedROM {
         }
         return urls.first { url in
             url.lastPathComponent.uppercased() == "IPLROM.DAT" &&
-                (try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize) == size
+                (try? fileSize(of: url)) == size
         }
     }
 
@@ -79,12 +79,19 @@ enum UnifiedROM {
     /// True when `url` has the size of a split IPLROM.DAT (128 KiB). A 1 MiB
     /// IPLROM.DAT is a unified image and cannot stand in for the split IPL.
     static func isSplitIPLSize(at url: URL) -> Bool {
-        (try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize) == iplRomSize
+        (try? fileSize(of: url)) == iplRomSize
+    }
+
+    /// The size on disk now. URL.resourceValues caches per URL instance on Apple
+    /// platforms, so a file replaced after a size check would keep its old size.
+    static func fileSize(of url: URL) throws -> Int {
+        let attributes = try FileManager.default.attributesOfItem(atPath: url.path)
+        return (attributes[.size] as? NSNumber)?.intValue ?? 0
     }
 
     /// Check the size before allocating, and validate the same bytes we import.
     static func read(_ url: URL) throws -> (data: Data, image: SplitImage) {
-        let length = try url.resourceValues(forKeys: [.fileSizeKey]).fileSize ?? 0
+        let length = try fileSize(of: url)
         guard length == size else { throw Problem.wrongSize(length) }
         let data = try Data(contentsOf: url)
         return (data, try split(data).get())
