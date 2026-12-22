@@ -72,9 +72,24 @@ Apple Developer 側は下記の配布署名でチームと App ID を確認し�
 初回アップロード後は [Bundle ID を変更できない](https://developer.apple.com/help/app-store-connect/reference/app-information/app-and-compliance-information)。
 変更が必要なら `tools/generate_ios_project.py` の設定を更新し、プロジェクトを再生成する。
 
+#### 送信済みのビルド
+
+2026-12-22 時点。**次の送信はビルド番号 7 以降を使う**（送信済みの番号以下は App Store Connect に拒否される）。送信したらこの表に追記する。
+
+| ビルド | 送信日 | 元のコミット | 配布範囲 |
+|---|---|---|---|
+| `1.0 (2)` | 2026-12-17 | `release/ios-testflight-1.0-2` | 内部専用 |
+| `1.0 (3)` | 2026-12-17 | `ef88f7f` | 内部専用。IPL-ROM の取得と内蔵フォントの CGROM を追加 |
+| `1.0 (4)` | 2026-12-18 | 不明（下記） | 外部グループ「MPX68K 外部テスト」に配布 |
+| `1.0 (5)` | 2026-12-22 | `272234d` | 内部専用 |
+| `1.0 (6)` | 2026-12-22 | `272234d` | 外部テストに使える設定で送信 |
+
+- **ビルド 4 のソースがリポジトリに無い。** テスト内容と審査メモは、アプリ内の起動画面の「TANK DUEL を試す」を使う手順になっているが、その画面は `master` にもビルド 6 にも無い（`tools/tankduel/` にあるのはゲームのディスクだけ）。`master` から外部へ配布する前に、ビルド 4 のソースを取り込むか、審査メモの手順を直す。
+- 手元の `build/MPX68K-iOS-3.xcarchive` は 2026-12-22 に作り直したもので、番号が古いため送信は拒否された。12-17 に送信したビルド 3 とは別物。
+
 #### 2026-12-17 の実機確認
 
-- Xcode 27.2、`iphoneos27.2` で `build/MPX68K-iOS-2.xcarchive` を作成。開発署名の検証、実行ファイルと dSYM の UUID の一致、マニフェストとライセンス文書の同梱を確認した。同日、このアーカイブを内部テスト専用で App Store Connect に送信し、内部グループ「開発者」（自動配信あり、テスターは Account Holder のみ）で `1.0 (2)` がテスト中になった。次の送信はビルド番号 3 以降を使う。
+- Xcode 27.2、`iphoneos27.2` で `build/MPX68K-iOS-2.xcarchive` を作成。開発署名の検証、実行ファイルと dSYM の UUID の一致、マニフェストとライセンス文書の同梱を確認した。同日、このアーカイブを内部テスト専用で App Store Connect に送信し、内部グループ「開発者」（自動配信あり、テスターは Account Holder のみ）で `1.0 (2)` がテスト中になった。以降の送信は下の「送信済みのビルド」を参照。
 - 同じアーカイブを Xcode の Cloud Managed Apple Distribution で再署名し、`build/MPX68K-iOS-2-internal/MPX68K.ipa` に書き出した。署名検証に成功し、`TFInternalTestingOnly = true`、`get-task-allow = false`、App Store 用プロファイルのアプリ ID とマニフェストを照合した。再度ローカルに書き出す場合は、同じディレクトリの `ExportOptions.plist`（`destination = export`）と新しい出力先を使う。
 - このアーカイブの `MPX68K.app` で iPhone Duo の `1.0 (1)` を上書き更新。内側画面の上段に Human68k のデスクトップ、下段にトラックパッドと左右ボタンが表示された。更新前後の ROM・ディスク等 45 件はファイル名一覧が一致した。内容の照合はしていない。
 - 実機で内側を撮影するときは `xcrun devicectl device info displays --device <UDID>` で `active: true` の `uniqueId` を調べ、`device capture screenshot` の `--display-unique-id` に指定する。既定の外側画面は消灯時に黒く写る。
@@ -85,7 +100,7 @@ Apple Developer 側は下記の配布署名でチームと App ID を確認し�
 - 再作成が必要な場合は署名環境がある Mac で次のように実行する。引数は未使用のビルド番号で、プロジェクトの既定値は書き換えない。アーカイブを上書きせず、Apple への送信も行わない。
 
 ```sh
-sh tools/release/archive_ios.sh 3
+sh tools/release/archive_ios.sh 7
 ```
 
 - `build/MPX68K-iOS-<番号>.xcarchive` の署名、同梱文書、プライバシーマニフェストと ROM・ディスク候補の有無をスクリプトで確認する。Organizer で Validate App を行い、Privacy Report も確認する。
@@ -96,7 +111,7 @@ sh tools/release/archive_ios.sh 3
 
 送信の指示があるときだけ、Organizer の Distribute App で [TestFlight Internal Only](https://developer.apple.com/help/app-store-connect/test-a-beta-version/add-internal-testers/) を選ぶ。
 CLI の場合は `xcodebuild -exportArchive` の `-exportOptionsPlist` に `tools/release/TestFlightInternalOnly.plist` を指定すると **その場でアップロードされる**。
-この設定はビルド番号を維持し、シンボルを送信する。内部専用ビルドを外部テストやストア公開には転用できない。
+この設定はビルド番号を維持し、シンボルを送信する。内部専用ビルドを外部テストやストア公開には転用できない。外部テスト用に送るときは、`testFlightInternalTestingOnly` を外した設定を使う。
 最初は自分だけの内部グループに手動で追加し、端末の重要なディスクイメージは事前にバックアップする。
 
 ### iPad 実機でのテスト
