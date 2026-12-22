@@ -37,9 +37,14 @@ for resource in PrivacyInfo.xcprivacy ATTRIBUTION.md GPL-2.0.txt COPYING.LESSER.
     fi
 done
 plutil -lint "$app/PrivacyInfo.xcprivacy"
+# The project's own sample game is the only disk image the app may contain.
+if ! cmp "$app/tankduel.xdf" tools/tankduel/tankduel.xdf; then
+    echo "error: the bundled sample disk is missing or differs from tools/tankduel/tankduel.xdf" >&2
+    exit 1
+fi
 media=$(find "$app" \( -iname '*.rom' -o -iname '*.bin' -o -iname '*.dat' \
     -o -iname '*.dim' -o -iname '*.xdf' -o -iname '*.2hd' -o -iname '*.d88' \
-    -o -iname '*.hdm' -o -iname '*.hdf' -o -iname '*.hds' \) -print)
+    -o -iname '*.hdm' -o -iname '*.hdf' -o -iname '*.hds' \) ! -path "$app/tankduel.xdf" -print)
 if [ -n "$media" ]; then
     printf 'error: unexpected ROM or disk image candidates in archive:\n%s\n' "$media" >&2
     exit 1

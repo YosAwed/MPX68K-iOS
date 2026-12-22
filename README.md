@@ -59,6 +59,8 @@ On My iPhone (or On My iPad)
 
 Put disk images in the same `MPX68K` folder. Open the in-app disk menu to select an image, or choose **Other Locations…** to import one from Files or another file provider. The app recognizes floppy and hard disk images by their extensions.
 
+No disk image yet? Choose **TANK DUEL を試す** in the boot disk prompt, which appears at launch when all drives are empty, to boot the bundled sample game ([source](tools/tankduel/)).
+
 ROM files are copyrighted. Obtain and use them only from sources you are authorized to use. Do not add ROM images to this repository or distribute them with the app.
 
 ### Optional MIDI sound modules
