@@ -11,10 +11,12 @@ void X68000_Joystick_Set(BYTE num, BYTE data);   /* joystick.c, used by the app 
 
 /* Emulated CPU: cycles of the running slice; the "main loop" below closes slices. */
 static int in_slice = 0;
+static uint64_t elapsed_cycles = 0;
 int WinX68k_CyclesInSlice(void) { return in_slice; }
 
 static void run(int cycles)
 {
+    elapsed_cycles += cycles;
 	in_slice += cycles;
 	if (in_slice >= 1000) {         /* a slice ends now and then, mid-report too */
 		Joystick_CPUSliceDone(in_slice);
@@ -79,6 +81,132 @@ static void check_report(const BYTE *n, int count, BYTE y, BYTE x, BYTE z, BYTE 
 	if (count > 11) assert(n[11] == 0x0f);
 }
 
+/* Read the 12-bit active-low word in the same order as AJOY.S. Exercise
+ * every combination, including the separate and combined A/B triggers. */
+static void check_analog_input(void)
+{
+	BYTE n[12];
+	X68000_Joystick_Set(0, 0);
+	X68000_Joystick_SetThrottle(0, 0x5a);
+	for (unsigned mask = 0; mask < 1024; ++mask) {
+		unsigned individual = mask >> 6;  /* A B A' B' */
+		unsigned other = mask & 63;       /* C D E1 E2 START SELECT */
+		unsigned combined = (individual | (individual >> 2)) & 3;
+		BYTE x = (BYTE)mask, y = (BYTE)(255 - x);
+		X68000_Joystick_SetCyberInput(0, x, y, (individual << 8) | other);
+		read_sharp(n);
+		unsigned word = (n[10] << 8) | (n[0] << 4) | n[1];
+		assert((word ^ 0xfff) == ((individual << 8) | (combined << 6) | other));
+		assert(((n[2] << 4) | n[6]) == y);
+		assert(((n[3] << 4) | n[7]) == x);
+		assert(((n[4] << 4) | n[8]) == 0x5a);
+		assert(n[11] == 0xf);
+	}
+	/* Reconnecting the stick must not restore buttons from the previous mode. */
+	X68000_Joystick_SetCyberStick(0, 0);
+	X68000_Joystick_SetCyberStick(0, 1);
+	read_sharp(n);
+	check_report(n, 12, 128, 128, 0x5a, 3);
+}
+
+/* Pressed buttons in one report, in the AJOY.X positions (A = 0x800 ... SELECT = 1). */
+static unsigned read_pressed(void)
+{
+	BYTE n[12];
+	read_sharp(n);
+	return (((n[10] << 8) | (n[0] << 4) | n[1]) ^ 0xfff) & 0xf3f;
+}
+
+/* Rapid fire and held-on fire, timed in emulated CPU cycles from the press. */
+static void check_rapid(void)
+{
+	const int half = 10 * 1000000 / (2 * 10);   /* 10 MHz, 10 presses per second */
+	X68000_Joystick_Set(0, 0);
+	Joystick_SetCPUClockMHz(10);
+	X68000_Joystick_SetCyberRapid(0, 0x800, 0, 10);
+	X68000_Joystick_SetCyberInput(0, 0x80, 0x80, 0x800 | 0x20);   /* A (rapid) and C */
+	assert(read_pressed() == (0x800 | 0x20));
+	run(half);
+	assert(read_pressed() == 0x20);              /* A released for the second half */
+	run(half);
+	assert(read_pressed() == (0x800 | 0x20));
+	run(half / 2);
+	X68000_Joystick_SetCyberInput(0, 0x80, 0x80, 0);
+	assert(read_pressed() == 0);
+	X68000_Joystick_SetCyberInput(0, 0x80, 0x80, 0x800);
+	assert(read_pressed() == 0x800);             /* a new press fires at once */
+	/* Held-on B fires untouched and alternates; plain A is not affected. */
+	X68000_Joystick_SetCyberRapid(0, 0, 0x400, 10);
+	X68000_Joystick_SetCyberInput(0, 0x80, 0x80, 0);
+	assert(read_pressed() == 0x400);
+	run(half);
+	assert(read_pressed() == 0);
+	X68000_Joystick_SetCyberInput(0, 0x80, 0x80, 0x800);
+	assert(read_pressed() == 0x800);
+	run(half);
+	assert(read_pressed() == (0x800 | 0x400));
+	/* Rapid fire also covers the legacy digital trigger A. */
+	X68000_Joystick_SetCyberRapid(0, 0x800, 0, 10);
+	X68000_Joystick_SetCyberInput(0, 0x80, 0x80, 0);
+	X68000_Joystick_Set(0, JOY_TRG2);
+	assert(read_pressed() == 0x800);
+	run(half);
+	assert(read_pressed() == 0);
+	X68000_Joystick_Set(0, 0);
+	X68000_Joystick_SetCyberRapid(0, 0, 0, 12);
+	assert(read_pressed() == 0);
+}
+
+/* One button's off half must not swallow the first press of another. */
+static void check_staggered_rapid(void)
+{
+    const unsigned a = 0x800, b = 0x400;
+    const unsigned rates[] = { 8, 12, 16 };
+    Joystick_SetCPUClockMHz(24);
+    for (int i = 0; i < 3; ++i) {
+        const int half = 24000000 / (2 * rates[i]);
+        for (int hold = 0; hold <= 1; ++hold) {
+            unsigned held = hold ? 0 : a;
+            X68000_Joystick_SetCyberRapid(0, held | b, hold ? a : 0, rates[i]);
+            X68000_Joystick_SetCyberInput(0, 128, 128, held);
+            assert(read_pressed() == a);
+            run(half + half / 5);
+            X68000_Joystick_SetCyberInput(0, 128, 128, held | b);
+            assert(read_pressed() == b);
+            run(240000);  /* release after 10 ms, still during A's off half */
+            X68000_Joystick_SetCyberInput(0, 128, 128, held);
+            assert(read_pressed() == 0);
+            X68000_Joystick_SetCyberInput(0, 128, 128, held | b);
+            assert(read_pressed() == b);
+            run(half);
+            assert(read_pressed() == a);
+            X68000_Joystick_SetCyberRapid(0, 0, 0, rates[i]);
+            X68000_Joystick_SetCyberInput(0, 128, 128, 0);
+            assert(read_pressed() == 0);
+        }
+    }
+}
+
+/* The XVI spends 200 million cycles on 12 seconds, including the time the
+ * driver spends reading the port. Sample the middle of every half-period. */
+static void check_xvi_rapid(void)
+{
+    Joystick_SetCPUClockMHz(16);
+    for (unsigned hz = 8; hz <= 16; hz += 4) {
+        X68000_Joystick_SetCyberRapid(0, 0, 0x800, hz);
+        const uint64_t start = elapsed_cycles;
+        assert(read_pressed() == 0x800);
+        for (unsigned i = 0; i < 24 * hz; ++i) {
+            const uint64_t sample = start + (2 * i + 1) * 200000000ULL / (48 * hz);
+            assert(sample > elapsed_cycles);
+            run((int)(sample - elapsed_cycles));
+            assert(read_pressed() == ((i & 1) ? 0 : 0x800));
+        }
+        X68000_Joystick_SetCyberRapid(0, 0, 0, hz);
+        assert(read_pressed() == 0);
+    }
+}
+
 int main(void)
 {
 	BYTE nib[12];
@@ -131,6 +259,12 @@ int main(void)
 	X68000_Joystick_SetThrottle(0, 0x80);
 	read_sharp(nib);
 	check_report(nib, 12, 0x00, 0x80, 0x80, 0x03);
+
+	check_analog_input();
+	check_rapid();
+    check_staggered_rapid();
+    check_xvi_rapid();
+	X68000_Joystick_Set(0, JOY_UP);
 
 	/* Switching it off returns to the digital joystick (pin 8 low selects the
 	 * ordinary lines; px68k uses pin 8 high for a 6-button pad's extra ones). */
@@ -206,6 +340,6 @@ int main(void)
 	Joystick_Update();
 	assert(Joystick_Read(0) == 0xff);
 
-	printf("PASS: CYBER STICK reports (Sharp driver reads at 10 / 24 MHz, slow polling, restart), idle lines, digital fallback (%ld port reads)\n", reads);
+	printf("PASS: CYBER STICK reports (1024 button combinations, 256 axis levels, Sharp driver reads at 10 / 24 MHz, slow polling, restart, rapid fire), idle lines, digital fallback (%ld port reads)\n", reads);
 	return 0;
 }

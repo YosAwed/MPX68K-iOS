@@ -212,6 +212,8 @@ final class GameViewController: UIViewController {
             fade.type = .fade
             fade.duration = 0.3
             controlPanel.view.layer.add(fade, forKey: "posture")
+            // The pad is not inside the panel; fade it along with it.
+            virtualPad.layer.add(fade, forKey: "posture")
         }
         isSplit = split
         stacksControlsBelowScreen = !split && isPortrait
@@ -226,6 +228,7 @@ final class GameViewController: UIViewController {
             screenController.view.setNeedsLayout()
             view.setNeedsLayout()
         }
+        layoutVirtualPad()
     }
 
     override func viewDidAppear(_ animated: Bool) {
@@ -547,13 +550,18 @@ final class GameViewController: UIViewController {
     private static let throttleForwardAngle: CGFloat = 170
 
     /// Throttle value for the core: 0x00 = pushed fully forward ... 0xFF = pulled fully back.
-    static func throttle(forHingeDegrees degrees: CGFloat) -> UInt8 {
+    static func throttle(forHingeDegrees degrees: CGFloat?, inverted: Bool) -> UInt8 {
+        guard let degrees else { return 0x80 }
         let forward = (degrees - throttleBackAngle) / (throttleForwardAngle - throttleBackAngle)
-        return UInt8(((1 - min(1, max(0, forward))) * 255).rounded())
+        return UInt8((min(1, max(0, inverted ? forward : 1 - forward)) * 255).rounded())
     }
 
     private func applyCyberStick() {
+        virtualPad.usesCyberStick = usesCyberStick
         X68000_Joystick_SetCyberStick(0, usesCyberStick ? 1 : 0)
+        CyberStickSettings.current.applyRapidFire()
+        gameScene?.joycontroller?.joystickModeChanged()
+        updatePadOutputButton()
         if usesCyberStick {
             updateThrottle(showsHUD: false)
         } else {
@@ -562,9 +570,13 @@ final class GameViewController: UIViewController {
     }
 
     /// Sends the throttle for the current hinge angle (the middle without a hinge).
+    /// `showsHUD` is set for hinge movement, which also skips a single step of sensor wobble.
     private func updateThrottle(showsHUD: Bool = true) {
         guard usesCyberStick else { return }
-        let value = hingeDegrees.map(Self.throttle(forHingeDegrees:)) ?? 0x80
+        let value = Self.throttle(forHingeDegrees: hingeDegrees, inverted: CyberStickSettings.current.invertsThrottle)
+        if showsHUD, abs(Int(value) - Int(currentThrottle)) == 1, value != 0x00, value != 0xFF {
+            return
+        }
         let changed = value != currentThrottle
         currentThrottle = value
         X68000_Joystick_SetThrottle(0, value)
@@ -729,14 +741,106 @@ final class GameViewController: UIViewController {
             self?.usesCyberStick = false
         }
         let cyber = UIAction(title: "CYBER STICK（アナログ）",
-                             subtitle: "スロットルはヒンジの角度（80°〜170°）",
+                             subtitle: "連射つき・ヒンジでスロットル操作（80°〜170°）",
                              image: UIImage(systemName: "airplane"),
                              state: usesCyberStick ? .on : .off) { [weak self] _ in
             self?.usesCyberStick = true
         }
+        var children: [UIMenuElement] = [UIMenu(options: .displayInline, children: [standard, cyber])]
+        if usesCyberStick {
+            children.append(cyberStickSettingsMenu())
+        }
         return UIMenu(title: usesCyberStick ? "ジョイスティック：CYBER STICK" : "ジョイスティック：標準",
                       image: UIImage(systemName: "gamecontroller"),
-                      children: [UIMenu(options: .displayInline, children: [standard, cyber])])
+                      children: children)
+    }
+
+    /// The XE-1AJ's switches (rapid fire for A / B and its speed) and its special modes
+    /// (movement multiplier, stick and throttle reversal), plus the touch-only options.
+    private func cyberStickSettingsMenu() -> UIMenu {
+        let settings = CyberStickSettings.current
+        typealias FireMode = CyberStickSettings.FireMode
+
+        func fireMenu(_ name: String, _ keyPath: WritableKeyPath<CyberStickSettings, FireMode>) -> UIMenu {
+            let mode = settings[keyPath: keyPath]
+            let actions = FireMode.allCases.map { option in
+                UIAction(title: option.title, state: option == mode ? .on : .off) { [weak self] _ in
+                    self?.changeCyberSettings { $0[keyPath: keyPath] = option }
+                }
+            }
+            return UIMenu(title: "\(name)：\(mode.badge ?? "通常")", children: actions)
+        }
+
+        let rates = CyberStickSettings.rapidRates.map { rate in
+            UIAction(title: "\(rate) 回/秒", state: rate == settings.rapidRate ? .on : .off) { [weak self] _ in
+                self?.changeCyberSettings { $0.rapidRate = rate }
+            }
+        }
+
+        func gainTitle(_ gain: Float) -> String {
+            switch gain {
+            case 1: return "標準"
+            case 1.5: return "1.5 倍（AP モード）"
+            default: return "\(Int(gain)) 倍"
+            }
+        }
+        let gains = CyberStickSettings.stickGains.map { gain in
+            UIAction(title: gainTitle(gain), state: gain == settings.stickGain ? .on : .off) { [weak self] _ in
+                self?.changeCyberSettings { $0.stickGain = gain }
+            }
+        }
+
+        let centers = [false, true].map { floating in
+            UIAction(title: floating ? "触れた位置" : "固定",
+                     subtitle: floating ? "スティックの左側どこからでも操作できる" : nil,
+                     state: settings.floatingStick == floating ? .on : .off) { [weak self] _ in
+                self?.changeCyberSettings { $0.floatingStick = floating }
+            }
+        }
+
+        let invertsY = UIAction(title: "スティックの前後を反転",
+                                state: settings.invertsStickY ? .on : .off) { [weak self] _ in
+            self?.changeCyberSettings { $0.invertsStickY.toggle() }
+        }
+        let invertsThrottle = UIAction(title: "スロットルの前後を反転",
+                                       subtitle: "閉じるほど前",
+                                       state: settings.invertsThrottle ? .on : .off) { [weak self] _ in
+            self?.changeCyberSettings { $0.invertsThrottle.toggle() }
+        }
+        let primes = UIAction(title: "A′ / B′ ボタンを表示",
+                              subtitle: "XE-1AJ 本体にはないボタン",
+                              state: settings.showsPrimeButtons ? .on : .off) { [weak self] _ in
+            self?.changeCyberSettings { $0.showsPrimeButtons.toggle() }
+        }
+
+        return UIMenu(title: "CYBER STICK の設定", image: UIImage(systemName: "slider.horizontal.3"), children: [
+            UIMenu(options: .displayInline, children: [
+                fireMenu("A ボタン", \.fireA),
+                fireMenu("B ボタン", \.fireB),
+                UIMenu(title: "連射の速さ：\(settings.rapidRate) 回/秒", children: rates),
+            ]),
+            UIMenu(options: .displayInline, children: [
+                UIMenu(title: "スティックの移動量：\(gainTitle(settings.stickGain))", children: gains),
+                UIMenu(title: "スティックの中心：\(settings.floatingStick ? "触れた位置" : "固定")", children: centers),
+                invertsY,
+                invertsThrottle,
+            ]),
+            UIMenu(options: .displayInline, children: [primes]),
+        ])
+    }
+
+    private func changeCyberSettings(_ change: (inout CyberStickSettings) -> Void) {
+        let old = CyberStickSettings.current
+        var settings = old
+        change(&settings)
+        guard settings != old else { return }
+        settings.save()
+        settings.applyRapidFire()
+        virtualPad.cyberSettings = settings
+        gameScene?.joycontroller?.cyberSettingsChanged()
+        if settings.invertsThrottle != old.invertsThrottle {
+            updateThrottle(showsHUD: false)
+        }
     }
 
     private func setUpTouchInput(on skView: SKView) {
@@ -747,9 +851,11 @@ final class GameViewController: UIViewController {
         }
 
         let panel = controlPanel.view!
-        virtualPad.translatesAutoresizingMaskIntoConstraints = false
         virtualPad.onChange = { [weak self] bits in
             self?.sendPad(bits)
+        }
+        virtualPad.onCyberChange = { [weak self] input in
+            self?.gameScene?.joycontroller?.cyberTouch = input
         }
         virtualPad.onKey = { code, pressed in
             if pressed {
@@ -760,7 +866,9 @@ final class GameViewController: UIViewController {
         }
         trackpad.translatesAutoresizingMaskIntoConstraints = false
         panel.addSubview(trackpad)
-        panel.addSubview(virtualPad)
+        // In book posture the analog stick and buttons belong under opposite thumbs.
+        // A child of the panel alone cannot receive touches on the screen side.
+        view.addSubview(virtualPad)
 
         fullKeyboard.translatesAutoresizingMaskIntoConstraints = false
         fullKeyboard.onKey = { code, pressed in
@@ -849,11 +957,6 @@ final class GameViewController: UIViewController {
             fullKeyboard.trailingAnchor.constraint(equalTo: guide.trailingAnchor, constant: -6),
             fullKeyboard.topAnchor.constraint(equalTo: surfaceArea.topAnchor, constant: 6),
             fullKeyboard.bottomAnchor.constraint(equalTo: guide.bottomAnchor, constant: -8),
-
-            virtualPad.leadingAnchor.constraint(equalTo: guide.leadingAnchor),
-            virtualPad.trailingAnchor.constraint(equalTo: guide.trailingAnchor),
-            virtualPad.topAnchor.constraint(equalTo: surfaceArea.topAnchor),
-            virtualPad.bottomAnchor.constraint(equalTo: guide.bottomAnchor),
 
             trackpad.leadingAnchor.constraint(equalTo: guide.leadingAnchor, constant: 16),
             trackpad.trailingAnchor.constraint(equalTo: guide.trailingAnchor, constant: -16),
@@ -1184,9 +1287,47 @@ final class GameViewController: UIViewController {
         updatePadOutputButton()
     }
 
+    // UIArrangementViewController can detach a pane during setup or folding.
+    // Convert the laid-out surface instead of constraining across its view hierarchy.
+    // The pad lives outside the panel, so it must not outlive the panel's surface:
+    // while the panel is detached the pad is invisible, takes no touches and holds nothing.
+    private func layoutVirtualPad() {
+        guard !virtualPad.isHidden else { return }
+        guard let panel = controlPanel.viewIfLoaded, panel.window != nil, !panel.isHidden,
+              surfaceArea.owningView != nil else {
+            if virtualPad.isUserInteractionEnabled {
+                virtualPad.releaseAll()
+                virtualPad.isUserInteractionEnabled = false
+                virtualPad.alpha = 0
+            }
+            return
+        }
+        if !virtualPad.isUserInteractionEnabled {
+            virtualPad.isUserInteractionEnabled = true
+            virtualPad.alpha = 1
+        }
+        var frame = panel.convert(surfaceArea.layoutFrame, to: view)
+        if isBookPosture && usesCyberStick && !padUsesCursorKeys {
+            let safe = view.safeAreaLayoutGuide.layoutFrame
+            let screen = screenController.view.convert(screenController.view.bounds, to: view)
+            let leftEdge = min(screen.maxX, frame.maxX) - safe.minX
+            let rightEdge = max(screen.minX, frame.minX) - safe.minX
+            virtualPad.fold = min(leftEdge, rightEdge)...max(leftEdge, rightEdge)
+            frame.origin.x = safe.minX
+            frame.size.width = safe.width
+        } else {
+            virtualPad.fold = nil
+        }
+        if virtualPad.frame != frame { virtualPad.frame = frame }
+    }
+
     private func updatePadOutputButton() {
+        // Keep the picture above the left thumb when the stick shares the screen pane.
+        let spansBothSides = isBookPosture && usesCyberStick && !padUsesCursorKeys && !virtualPad.isHidden
+        screenController.alignsToTop = stacksControlsBelowScreen || spansBothSides
+        layoutVirtualPad()
         virtualPad.usesKeys = padUsesCursorKeys
-        padOutputButton.setTitle(padUsesCursorKeys ? "KEY" : "JOY", for: .normal)
+        padOutputButton.setTitle(padUsesCursorKeys ? "KEY" : (usesCyberStick ? "CYB" : "JOY"), for: .normal)
         padOutputButton.accessibilityLabel = padUsesCursorKeys
             ? "方向パッド: カーソルキー（タップでジョイスティックに切り替え）"
             : "方向パッド: ジョイスティック（タップでカーソルキーに切り替え）"
@@ -1207,10 +1348,8 @@ final class GameViewController: UIViewController {
                     X68000_Key_Up(key)
                 }
             }
-            X68000_Joystick_Set(0, bits & ~directionMask)
-        } else {
-            X68000_Joystick_Set(0, bits)
         }
+        gameScene?.joycontroller?.digitalTouch = padUsesCursorKeys ? bits & ~directionMask : bits
         lastPadBits = bits
     }
 
