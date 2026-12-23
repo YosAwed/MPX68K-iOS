@@ -98,6 +98,8 @@ void m68000_init(void)
     C68k_Set_WriteB(&C68K, (C68K_WRITE*)Memory_WriteB);
     C68k_Set_WriteW(&C68K, (C68K_WRITE*)Memory_WriteW);
 #endif /* if 0 */
+	// Code runs only from these areas; a jump anywhere else is a bus error.
+	// (That includes GVRAM above $C7FFFF, which a real machine could run from.)
 	C68k_Set_Fetch(&C68K, 0x000000, 0xbfffff, (pointer)MEM);
     C68k_Set_Fetch(&C68K, 0xc00000, 0xc7ffff, (pointer)GVRAM);
     C68k_Set_Fetch(&C68K, 0xe00000, 0xe7ffff, (pointer)TVRAM);

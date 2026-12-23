@@ -2,8 +2,9 @@
 #define _winx68k_gvram
 
 #include "common.h"
+#include "fetch_padding.h"
 
-extern	BYTE	GVRAM[0x80000];
+extern	BYTE	GVRAM[0x80000 + FETCH_PADDING];
 extern	WORD	Grp_LineBuf[1024];
 extern	WORD	Grp_LineBufSP[1024];
 extern	WORD	Grp_LineBufSP2[1024];

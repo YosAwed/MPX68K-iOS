@@ -2,8 +2,9 @@
 #define _winx68k_scsi
 
 #include "common.h"
+#include "fetch_padding.h"
 
-extern	BYTE	SCSIIPL[0x2000];
+extern	BYTE	SCSIIPL[0x2000 + FETCH_PADDING];
 extern	BYTE	SCSIROM_DAT[0x2000];
 
 #define SCSI_SYNTH_BOOT_ENTRY 0x00ea0030

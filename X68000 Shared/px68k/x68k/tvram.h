@@ -2,9 +2,10 @@
 #define _winx68k_tvram
 
 #include "common.h"
+#include "fetch_padding.h"
 #include "scrbuf.h"
 
-extern	BYTE	TVRAM[0x80000];
+extern	BYTE	TVRAM[0x80000 + FETCH_PADDING];
 extern	BYTE	TextDrawWork[1024*1024];
 extern	BYTE	TextDirtyLine[1024];
 //extern	WORD	Text_LineBuf[1024];

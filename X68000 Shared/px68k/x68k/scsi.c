@@ -51,7 +51,7 @@
 extern c68k_struc C68K;
 #endif
 
-	BYTE	SCSIIPL[0x2000];
+	BYTE	SCSIIPL[0x2000 + FETCH_PADDING];
 	BYTE	SCSIROM_DAT[0x2000];
 
 extern BYTE* s_disk_image_buffer[5];

@@ -12,7 +12,7 @@
 #include	"m68000.h"
 #include	"memory.h"
 
-	BYTE	GVRAM[0x80000];
+	BYTE	GVRAM[0x80000 + FETCH_PADDING];
 	WORD	Grp_LineBuf[1024];
 	WORD	Grp_LineBufSP[1024];		// 特殊プライオリティ／半透明用バッファ
 	WORD	Grp_LineBufSP2[1024];		// 半透明ベースプレーン用バッファ（非半透明ビット格納）

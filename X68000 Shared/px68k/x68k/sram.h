@@ -2,8 +2,9 @@
 #define _winx68k_sram
 
 #include "common.h"
+#include "fetch_padding.h"
 
-extern	BYTE	SRAM[0x4000];
+extern	BYTE	SRAM[0x4000 + FETCH_PADDING];
 
 extern unsigned char CGROM_DAT[0xc0000]; // added by Awed 2023/10/7
 extern unsigned char IPLROM_DAT[0x20000]; // added by Awed 2023/10/7

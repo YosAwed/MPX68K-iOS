@@ -128,6 +128,7 @@ tests/core/test_cyberstick
 tests/core/test_scc_rs232c
 tests/core/test_c68k_buserr
 tests/core/test_c68k_illegal
+tests/core/test_c68k_fetch
 tests/core/test_sprite_decode
 tests/core/_test_image.d88
 

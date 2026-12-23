@@ -10,7 +10,7 @@
 #include	"x68kmemory.h"
 #include	"sram.h"
 
-	BYTE	SRAM[0x4000];
+	BYTE	SRAM[0x4000 + FETCH_PADDING];
 	BYTE	SRAMFILE[] = "SRAM.DAT";
 
 static int s_scsi_board_overlay = 0;

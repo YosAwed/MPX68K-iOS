@@ -30,7 +30,7 @@
 
 /* ---- stubs for link dependencies of windraw.c / crtc.c ---- */
 Win68Conf Config;
-BYTE TVRAM[0x80000];
+BYTE TVRAM[0x80000 + FETCH_PADDING];
 BYTE TextDirtyLine[1024];
 BYTE Text_TrFlag[SCRBUF_STRIDE + 16];
 WORD TextPal[256];

@@ -724,7 +724,7 @@ WinX68k_Reset(void)
 				0x13, 0xc1, 0x00, 0xe9, 0xf8, 0x00,
 				0x4e, 0x75,
 			};
-			extern BYTE SCSIIPL[0x2000];
+			extern BYTE SCSIIPL[0x2000 + FETCH_PADDING];
 			int jj; BYTE t;
 			ZeroMemory(SCSIIPL, 0x2000);
 			memcpy(&SCSIIPL[0x20], SCSIIMG_ORIG, sizeof(SCSIIMG_ORIG));
@@ -785,9 +785,9 @@ int
 WinX68k_Init(void)
 {
 #define MEM_SIZE 0xc00000
-    IPL = (BYTE*)malloc(0x40000);
-    MEM = (BYTE*)malloc(MEM_SIZE);
-    FONT = (BYTE*)malloc(0xc0000);
+    IPL = (BYTE*)calloc(1, 0x40000 + FETCH_PADDING);
+    MEM = (BYTE*)calloc(1, MEM_SIZE + FETCH_PADDING);
+    FONT = (BYTE*)calloc(1, 0xc0000 + FETCH_PADDING);
 
     if (MEM)
         ZeroMemory(MEM, MEM_SIZE);
