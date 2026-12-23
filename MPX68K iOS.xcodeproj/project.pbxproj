@@ -423,10 +423,6 @@
 				COMPILER_FLAGS = "-O2";
 			};
 		};
-		B3B3249F6280CF4DD7260638 = {
-			isa = PBXBuildFile;
-			fileRef = DFCC024633521896C51F0522;
-		};
 		B5B38CB13076AFAAE9D50933 = {
 			isa = PBXBuildFile;
 			fileRef = 6302AD0F93BB58996366758D;
@@ -1661,12 +1657,6 @@
 			path = MidiStreamParser.cpp;
 			sourceTree = "<group>";
 		};
-		DFCC024633521896C51F0522 = {
-			isa = PBXFileReference;
-			lastKnownFileType = file;
-			path = tankduel.xdf;
-			sourceTree = "<group>";
-		};
 		E0FAAB0FD5C55507C4373BBE = {
 			isa = PBXFileReference;
 			lastKnownFileType = sourcecode.c.h;
@@ -1856,7 +1846,6 @@
 			isa = PBXGroup;
 			children = (
 				3E499068C379D5E8D13E7949,
-				9E7B89270835E5A679805AF3,
 				A03E6BEB59CB89458ED40E9D,
 				7D5D612688FC1CA9156E4C0D,
 				3BDFA7A4625462D8A878E18B,
@@ -2078,14 +2067,6 @@
 			path = sha1;
 			sourceTree = "<group>";
 		};
-		8325FAC581CEE6F501275099 = {
-			isa = PBXGroup;
-			children = (
-				DFCC024633521896C51F0522,
-			);
-			path = tankduel;
-			sourceTree = "<group>";
-		};
 		97789514BD5B894EAF582C01 = {
 			isa = PBXGroup;
 			children = (
@@ -2147,14 +2128,6 @@
 				70ECB249AFAF741E06ADD764,
 			);
 			path = x68k;
-			sourceTree = "<group>";
-		};
-		9E7B89270835E5A679805AF3 = {
-			isa = PBXGroup;
-			children = (
-				8325FAC581CEE6F501275099,
-			);
-			path = tools;
 			sourceTree = "<group>";
 		};
 		A03E6BEB59CB89458ED40E9D = {
@@ -2267,7 +2240,6 @@
 				D163C10FF279BFEB2B6702BD,
 				9CA75FA093C7259A1BCEAAE2,
 				21D2922C9F4B40A97A47C8EE,
-				B3B3249F6280CF4DD7260638,
 				75356C875811E7345CBFFB1D,
 			);
 			runOnlyForDeploymentPostprocessing = 0;

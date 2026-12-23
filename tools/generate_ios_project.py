@@ -57,7 +57,6 @@ IOS_RESOURCES = [
     "LICENSES/GPL-2.0.txt",
     "LICENSES/ThirdPartyNotices.txt",
     "X68000 Shared/MT32/COPYING.LESSER.txt",
-    "tools/tankduel/tankduel.xdf",
 ]
 IOS_VARIANT_RESOURCES = [
     f"{IOS_DIR}/Base.lproj/LaunchScreen.storyboard",
