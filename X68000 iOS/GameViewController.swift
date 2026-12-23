@@ -22,6 +22,10 @@ final class GameViewController: UIViewController {
 
     /// 起動メディアが無い状態でディスクを受け取ったら、読み込み完了後にリセットして起動する。
     private var resetWhenBootMediaReady = false
+    /// True until the first boot disk of this launch is in, or the user dismissed the prompt for one.
+    /// Only that first disk may reset the machine by itself (the IPL has given up waiting by then);
+    /// changing disks later never does, not even through an empty drive.
+    private var awaitsFirstBootDisk = true
     private var didPromptForBootMedia = false
 
     // MARK: Touch input
@@ -1216,18 +1220,19 @@ final class GameViewController: UIViewController {
         }
     }
 
-    private func mount(_ url: URL, kind: DiskLibraryViewController.Kind, drive: Int) {
+    /// `boots` resets the machine once the disk is in. Only the prompt for a boot disk passes true.
+    private func mount(_ url: URL, kind: DiskLibraryViewController.Kind, drive: Int, boots: Bool = false) {
         switch kind {
         case .floppy:
-            insertFloppy(url, drive: drive)
+            insertFloppy(url, drive: drive, boots: boots)
         case .hardDisk:
-            let needsBoot = !Self.hasBootMedia()
             gameScene?.loadHDD(url: url) { [weak self] result in
                 guard let self else { return }
                 switch result {
                 case .success:
+                    self.awaitsFirstBootDisk = false
                     self.rememberRecentDisk(url)
-                    if needsBoot { self.gameScene?.resetSystem() }
+                    if boots { self.gameScene?.resetSystem() }
                 case .failure(let error):
                     self.showDiskError(error, name: url.lastPathComponent)
                 }
@@ -1235,12 +1240,12 @@ final class GameViewController: UIViewController {
         }
     }
 
-    private func insertFloppy(_ url: URL, drive: Int) {
-        let needsBoot = !Self.hasBootMedia()
+    private func insertFloppy(_ url: URL, drive: Int, boots: Bool = false) {
         switch gameScene?.loadFDDToDrive(url: url, drive: drive) {
         case .success:
+            awaitsFirstBootDisk = false
             rememberRecentDisk(url)
-            if needsBoot {
+            if boots {
                 // Same as a first boot disk from Files: boot from it.
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { [weak self] in
                     self?.gameScene?.resetSystem()
@@ -1412,7 +1417,7 @@ final class GameViewController: UIViewController {
     // MARK: - Disk images
 
     func load(_ url: URL) {
-        if !Self.hasBootMedia() {
+        if awaitsFirstBootDisk, !Self.hasBootMedia() {
             resetWhenBootMediaReady = true
         }
         gameScene?.load(url: url)
@@ -1440,9 +1445,13 @@ final class GameViewController: UIViewController {
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) { [weak self] in
                     self?.handleDiskImageLoadFinished(attempt: attempt + 1)
                 }
+            } else {
+                // Nothing went in: don't leave the reset armed for a later disk change.
+                resetWhenBootMediaReady = false
             }
             return
         }
+        awaitsFirstBootDisk = false
         DiskStateManager.shared.saveCurrentState()
         if let alert = bootMediaAlert, alert.presentingViewController != nil {
             alert.dismiss(animated: true)
@@ -1463,6 +1472,7 @@ final class GameViewController: UIViewController {
 
     /// 復元したディスクはドライブへの挿入が少し遅れるので、しばらく待ってから判断する。
     private func promptForBootMediaIfNeeded(attempt: Int) {
+        if Self.hasBootMedia(), !resetWhenBootMediaReady { awaitsFirstBootDisk = false }
         guard !didPromptForBootMedia, !Self.hasBootMedia(), presentedViewController == nil else { return }
         if attempt < 6 {
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) { [weak self] in
@@ -1485,7 +1495,9 @@ final class GameViewController: UIViewController {
                 self?.bootSampleDisk()
             })
         }
-        alert.addAction(UIAlertAction(title: "キャンセル", style: .cancel))
+        alert.addAction(UIAlertAction(title: "キャンセル", style: .cancel) { [weak self] _ in
+            self?.awaitsFirstBootDisk = false
+        })
         bootMediaAlert = alert
         present(alert, animated: true)
     }
@@ -1512,7 +1524,7 @@ final class GameViewController: UIViewController {
             showDiskError(error, name: source.lastPathComponent)
             return
         }
-        insertFloppy(destination, drive: 0)
+        insertFloppy(destination, drive: 0, boots: true)
         // The game is played with the joystick, and a fresh install starts in mouse mode.
         // Saved as if the user had switched, since the disk is also mounted at the next launch.
         if padUsesCursorKeys { togglePadOutput() }
@@ -1532,7 +1544,7 @@ final class GameViewController: UIViewController {
             let ext = imported.pathExtension.lowercased()
             let kind: DiskLibraryViewController.Kind =
                 DiskLibraryViewController.Kind.hardDisk.extensions.contains(ext) ? .hardDisk : .floppy
-            self.mount(imported, kind: kind, drive: 0)
+            self.mount(imported, kind: kind, drive: 0, boots: true)
         }
     }
 
