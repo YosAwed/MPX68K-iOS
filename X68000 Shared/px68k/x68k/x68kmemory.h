@@ -2,6 +2,7 @@
 #define _WINX68K_MEMORY_H
 
 #include "../libretro/common.h"
+#include "fetch_padding.h"
 
 #define	Memory_ReadB		cpu_readmem24
 #define Memory_ReadW		cpu_readmem24_word
@@ -15,10 +16,10 @@ extern	BYTE*	IPL;
 extern	BYTE*	MEM;
 extern	BYTE*	OP_ROM;
 extern	BYTE*	FONT;
-extern  BYTE    SCSIIPL[0x2000];
-extern  BYTE    SRAM[0x4000];
-extern  BYTE    GVRAM[0x80000];
-extern  BYTE   TVRAM[0x80000];
+extern  BYTE    SCSIIPL[0x2000 + FETCH_PADDING];
+extern  BYTE    SRAM[0x4000 + FETCH_PADDING];
+extern  BYTE    GVRAM[0x80000 + FETCH_PADDING];
+extern  BYTE   TVRAM[0x80000 + FETCH_PADDING];
 
 extern	DWORD	BusErrFlag;
 extern	DWORD	BusErrAdr;

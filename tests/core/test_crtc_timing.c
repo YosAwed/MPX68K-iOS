@@ -25,7 +25,7 @@
 #include "prop.h"
 
 /* ---- stubs for crtc.c/sysport.c link dependencies ---- */
-BYTE TVRAM[0x80000];
+BYTE TVRAM[0x80000 + FETCH_PADDING];
 BYTE TextDirtyLine[1024];
 BYTE BG_Regs[0x12];
 Win68Conf Config;

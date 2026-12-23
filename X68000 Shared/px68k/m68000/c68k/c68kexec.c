@@ -216,11 +216,6 @@ s32 FASTCALL C68k_Exec(c68k_struc *cpu, s32 cycle)
 
     CPU->CycleToDo = CCnt = cycle;
 
-    // Code that runs straight on past the end of a mapped area only moves to
-    // what follows it (or takes the bus error) here. Until then it can read a
-    // time slice's worth beyond the buffer: see FETCH_PADDING in winx68k.cpp.
-    SET_PC(PC - CPU->BasePC)
-
 #ifndef C68K_DEBUG
     CHECK_INT
 #else
@@ -270,6 +265,11 @@ s32 FASTCALL C68k_Exec(c68k_struc *cpu, s32 cycle)
 #endif
 
     if (CPU->Status & (C68K_HALTED | C68K_WAITING)) return CPU->CycleToDo;
+
+    // Code that runs straight on past the end of a mapped area only moves to
+    // what follows it (or takes the bus error) here. Until then it can read a
+    // time slice's worth beyond the buffer: see fetch_padding.h.
+    SET_PC(PC - CPU->BasePC)
 
     CPU->CycleSup = 0;
     CPU->Status |= C68K_RUNNING;

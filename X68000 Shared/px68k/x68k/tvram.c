@@ -12,7 +12,7 @@
 #include	"m68000.h"
 #include	"tvram.h"
 
-	BYTE	TVRAM[0x80000];
+	BYTE	TVRAM[0x80000 + FETCH_PADDING];
 	BYTE	TextDrawWork[1024*1024];
 	BYTE	TextDirtyLine[1024];
 

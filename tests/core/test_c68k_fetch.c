@@ -6,12 +6,13 @@
 #include <string.h>
 
 #include "c68k/c68k.h"
+#include "fetch_padding.h"
 
 #define PART_BASE 0x00ed0000           /* mapped for 16KB of its 64KB bank, like SRAM */
 #define PART_SIZE 0x4000
 
 static unsigned char mem[0x10000];     /* stored the way the emulator keeps RAM: bytes swapped in pairs */
-static unsigned char part[PART_SIZE + 0x1000];
+static unsigned char part[PART_SIZE + FETCH_PADDING];
 static int failures = 0;
 
 #define CHECK(cond, name) do { \
@@ -40,7 +41,8 @@ static void boot(void)
     u32 i;
 
     memset(mem, 0, sizeof(mem));
-    for (i = 0; i < sizeof(part); i += 2) part16(i, 0x4e71);   /* nop */
+    memset(part, 0, sizeof(part));     /* the padding stays zeroed, as in the emulator */
+    for (i = 0; i < PART_SIZE; i += 2) part16(i, 0x4e71);      /* nop */
     poke32(0x0000, 0x00008000);        /* initial SSP */
     poke32(0x0004, 0x00000400);        /* initial PC */
     poke32(0x0008, 0x00000500);        /* bus error vector */
@@ -127,6 +129,13 @@ int main(void)
     C68k_Exec(&C68K, 100);                                     /* runs on over the end... */
     C68k_Exec(&C68K, 300);                                     /* ...and is caught in the next slice */
     CHECK(C68k_Get_DReg(&C68K, 0) == 0xffffffff, "partial bank: running over the end is caught");
+
+    boot();
+    part16(PART_SIZE - 4, 0x4e72); part16(PART_SIZE - 2, 0x2700);   /* stop #$2700 */
+    poke16(0x0400, 0x4ef9); poke32(0x0402, PART_BASE + PART_SIZE - 4);
+    C68k_Exec(&C68K, 100);
+    C68k_Exec(&C68K, 100);
+    CHECK(C68k_Get_PC(&C68K) == PART_BASE + PART_SIZE, "partial bank: STOP at the end keeps its PC while halted");
 
     /* ---- a real ILLEGAL is still one ---- */
     boot();
