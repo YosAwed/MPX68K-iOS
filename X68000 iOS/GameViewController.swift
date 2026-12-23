@@ -1489,50 +1489,11 @@ final class GameViewController: UIViewController {
         alert.addAction(UIAlertAction(title: "ファイルを選択…", style: .default) { [weak self] _ in
             self?.presentDiskPicker()
         })
-        if Self.bundledSampleDisk != nil {
-            alert.message? += "\nディスクが無いときは、付属のサンプルゲーム TANK DUEL で動作を試せます。"
-            alert.addAction(UIAlertAction(title: "TANK DUEL を試す", style: .default) { [weak self] _ in
-                self?.bootSampleDisk()
-            })
-        }
         alert.addAction(UIAlertAction(title: "キャンセル", style: .cancel) { [weak self] _ in
             self?.awaitsFirstBootDisk = false
         })
         bootMediaAlert = alert
         present(alert, animated: true)
-    }
-
-    // MARK: - Bundled sample disk
-
-    /// tools/tankduel, this project's own game. It boots without Human68k.
-    private static var bundledSampleDisk: URL? {
-        Bundle.main.url(forResource: "tankduel", withExtension: "xdf")
-    }
-
-    /// Copies the sample next to the user's disks, so it is remounted like any other disk
-    /// and stays available from the disk library, then boots from it.
-    private func bootSampleDisk() {
-        guard let source = Self.bundledSampleDisk, let folder = DiskLibraryViewController.libraryFolder else { return }
-        let destination = folder.appendingPathComponent(source.lastPathComponent)
-        do {
-            // Keep a copy that is already there: it may be the user's own build of the game.
-            if !FileManager.default.fileExists(atPath: destination.path) {
-                try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-                try FileManager.default.copyItem(at: source, to: destination)
-            }
-        } catch {
-            showDiskError(error, name: source.lastPathComponent)
-            return
-        }
-        insertFloppy(destination, drive: 0, boots: true)
-        // The game is played with the joystick, and a fresh install starts in mouse mode.
-        // Saved as if the user had switched, since the disk is also mounted at the next launch.
-        if padUsesCursorKeys { togglePadOutput() }
-        if isUprightInnerDisplay {
-            innerPanel = .pad
-        } else if inputMode != .pad {
-            toggleInputMode()
-        }
     }
 
     private func presentDiskPicker() {
