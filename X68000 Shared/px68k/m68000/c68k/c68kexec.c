@@ -212,7 +212,14 @@ s32 FASTCALL C68k_Exec(c68k_struc *cpu, s32 cycle)
 
     if (cycle <= 0) return -cycle;
     
+    if (CPU->DoubleFault) return cycle;
+
     CPU->CycleToDo = CCnt = cycle;
+
+    // Code that runs straight on past the end of a mapped area only moves to
+    // what follows it (or takes the bus error) here. Until then it can read a
+    // time slice's worth beyond the buffer: see FETCH_PADDING in winx68k.cpp.
+    SET_PC(PC - CPU->BasePC)
 
 #ifndef C68K_DEBUG
     CHECK_INT
@@ -318,7 +325,9 @@ C68k_Exec_End:
         // returned, which is enough for programs that hook the vector to find
         // out whether a board is there. The frame is the 68000's: status word,
         // access address, instruction register, SR, PC.
-        u32 oldSR = GET_SR;
+        const u32 oldSR = GET_SR;
+        // Function code: program space for the program counter, else supervisor data.
+        const u32 function = (CPU->BusError == C68K_FETCH_FAULT) ? (CPU->flag_S ? 6 : 2) : 5;
 
         CPU->BusError = 0;
         if (!CPU->flag_S)
@@ -336,12 +345,21 @@ C68k_Exec_End:
         PUSH_16_F(oldSR)
         PUSH_16_F(Opcode)
         PUSH_32_F(CPU->BusErrorAddr)
-        PUSH_16_F((Opcode & 0xFFE0) | 0x15)     // read, not an instruction fetch, supervisor data
+        PUSH_16_F((Opcode & 0xFFE0) | 0x10 | function)  // read
         READ_LONG_F(C68K_BUS_ERROR_EX * 4, PC)
         SET_PC(PC)
         POST_IO
         CPU->BusError = 0;                      // the frame itself is not allowed to fault
         CCnt -= 50;
+        if (PC == (pointer)C68k_Fetch_Trap)
+        {
+            // A bus error while taking a bus error: the 68000 halts until it
+            // is reset. Going on would push frames down through all of memory
+            // and the I/O registers.
+            CPU->DoubleFault = 1;
+            CCnt = 0;
+            goto C68k_Exec_Really_End;
+        }
     }
     CHECK_INT
     if ((CCnt += CPU->CycleSup) > 0)

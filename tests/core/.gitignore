@@ -13,6 +13,7 @@ test_cyberstick
 test_scc_rs232c
 test_c68k_buserr
 test_c68k_illegal
+test_c68k_fetch
 test_sprite_decode
 *.dSYM/
 _test_image.d88

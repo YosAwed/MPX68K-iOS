@@ -785,9 +785,13 @@ int
 WinX68k_Init(void)
 {
 #define MEM_SIZE 0xc00000
-    IPL = (BYTE*)malloc(0x40000);
-    MEM = (BYTE*)malloc(MEM_SIZE);
-    FONT = (BYTE*)malloc(0xc0000);
+// The CPU looks at where its code comes from when it jumps and at the start of
+// each slice, so within one slice (CLOCK_SLICE cycles, short branches included)
+// it can read a little past the end of a buffer.
+#define FETCH_PADDING 0x1000
+    IPL = (BYTE*)calloc(1, 0x40000 + FETCH_PADDING);
+    MEM = (BYTE*)calloc(1, MEM_SIZE + FETCH_PADDING);
+    FONT = (BYTE*)calloc(1, 0xc0000 + FETCH_PADDING);
 
     if (MEM)
         ZeroMemory(MEM, MEM_SIZE);
