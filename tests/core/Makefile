@@ -13,7 +13,7 @@ CFLAGS += -Wall -g $(SAN) \
 
 # Test binaries are phony so edits to the (space-containing) core source
 # paths always trigger a rebuild; the builds are cheap.
-.PHONY: all run clean test_disk_d88 test_crtc_timing test_mfp_hsync test_scrbuf test_fdd_mount test_sram_scsi test_sram_memsize test_dc_block test_dswin_backlog test_adpcm test_sysport test_cyberstick test_scc_rs232c test_c68k_buserr test_c68k_illegal test_c68k_fetch test_sprite_decode
+.PHONY: all run clean test_disk_d88 test_crtc_timing test_mfp_hsync test_scrbuf test_fdd_mount test_sram_scsi test_sram_memsize test_dc_block test_dswin_backlog test_adpcm test_sysport test_cyberstick test_scc_rs232c test_c68k_buserr test_c68k_illegal test_c68k_fetch test_sprite_decode test_c68k_ops test_c68k_singlestep singlestep
 
 all: run
 
@@ -82,7 +82,22 @@ test_sprite_decode:
 		"$(PX68K)/x68k/mem_wrap.c" "$(PX68K)/x68k/dmac.c" "$(PX68K)/x68k/crtc_timing.c" \
 		"$(PX68K)/m68000/c68k/c68k.c" "$(PX68K)/m68000/c68k/c68kexec.c"
 
-run: test_disk_d88 test_crtc_timing test_mfp_hsync test_scrbuf test_fdd_mount test_sram_scsi test_sram_memsize test_dc_block test_dswin_backlog test_adpcm test_sysport test_cyberstick test_scc_rs232c test_c68k_buserr test_c68k_illegal test_c68k_fetch test_sprite_decode
+test_c68k_ops:
+	$(CC) $(CFLAGS) -w -DC68K_NO_JUMP_TABLE -DHAVE_C68K -o $@ test_c68k_ops.c \
+		"$(PX68K)/m68000/c68k/c68k.c" "$(PX68K)/m68000/c68k/c68kexec.c"
+
+# SingleStepTests/680x0 vectors against the 68000 core. Not part of `run`:
+# the vectors (~200MB) live outside the repo. Point SST at a checkout's
+# 68000/v1 directory:  make singlestep SST=/path/to/680x0/68000/v1
+SST ?= /tmp/680x0/68000/v1
+test_c68k_singlestep:
+	$(CC) $(CFLAGS) -w -O2 -DC68K_NO_JUMP_TABLE -DHAVE_C68K -o $@ test_c68k_singlestep.c \
+		"$(PX68K)/m68000/c68k/c68k.c" "$(PX68K)/m68000/c68k/c68kexec.c" -lz
+
+singlestep: test_c68k_singlestep
+	./test_c68k_singlestep "$(SST)"/*.json.gz
+
+run: test_disk_d88 test_crtc_timing test_mfp_hsync test_scrbuf test_fdd_mount test_sram_scsi test_sram_memsize test_dc_block test_dswin_backlog test_adpcm test_sysport test_cyberstick test_scc_rs232c test_c68k_buserr test_c68k_illegal test_c68k_fetch test_sprite_decode test_c68k_ops
 	./test_disk_d88
 	./test_crtc_timing
 	./test_mfp_hsync
@@ -100,8 +115,32 @@ run: test_disk_d88 test_crtc_timing test_mfp_hsync test_scrbuf test_fdd_mount te
 	./test_c68k_illegal
 	./test_c68k_fetch
 	./test_sprite_decode
+	./test_c68k_ops
 	@if command -v swiftc >/dev/null 2>&1; then sh ../xeijrom/run-host-tests.sh; \
 	else echo "Skipping XEiJ image tests (swiftc not found)"; fi
 
 clean:
-	rm -f test_disk_d88 test_crtc_timing test_mfp_hsync test_scrbuf test_fdd_mount test_sram_scsi test_sram_memsize test_dc_block test_dswin_backlog test_adpcm test_sysport test_cyberstick test_scc_rs232c test_c68k_buserr test_c68k_illegal test_c68k_fetch test_sprite_decode _test_image.d88
+	rm -f test_disk_d88 test_crtc_timing test_mfp_hsync test_scrbuf test_fdd_mount test_sram_scsi test_sram_memsize test_dc_block test_dswin_backlog test_adpcm test_sysport test_cyberstick test_scc_rs232c test_c68k_buserr test_c68k_illegal test_c68k_fetch test_sprite_decode test_c68k_ops test_c68k_singlestep $(MUSASHI_TESTS) test_musashi_singlestep _test_image.d88
+
+# The core the app runs, on the same fixtures as C68K. CI runs `musashi`.
+MUSASHI = $(PX68K)/m68000/musashi
+MUSASHI_SRC = "$(PX68K)/m68000/musashi_adapter.c" "$(MUSASHI)/m68kcpu.c" \
+    "$(MUSASHI)/m68kops.c" "$(MUSASHI)/softfloat/softfloat.c"
+MUSASHI_TESTS = test_musashi_ops test_musashi_illegal test_musashi_buserr test_musashi_sprite
+.PHONY: musashi musashi-singlestep $(MUSASHI_TESTS) test_musashi_singlestep
+test_musashi_ops test_musashi_illegal test_musashi_buserr test_musashi_singlestep: test_musashi_%: test_c68k_%.c
+	$(CC) $(CFLAGS) -DHAVE_MUSASHI -O2 -o $@ $< $(MUSASHI_SRC) -lm $(MUSASHI_LIBS)
+
+# Only the vector runner reads .json.gz files.
+test_musashi_singlestep: MUSASHI_LIBS = -lz
+
+test_musashi_sprite:
+	$(CC) $(CFLAGS) -DHAVE_MUSASHI -I "$(PX68K)/fmgen" -o $@ test_sprite_decode.c \
+		"$(PX68K)/x68k/mem_wrap.c" "$(PX68K)/x68k/dmac.c" "$(PX68K)/x68k/crtc_timing.c" \
+		$(MUSASHI_SRC) -lm
+
+musashi: $(MUSASHI_TESTS)
+	@set -e; for test in $^; do ./$$test; done
+
+musashi-singlestep: test_musashi_singlestep
+	./test_musashi_singlestep "$(SST)"/*.json.gz

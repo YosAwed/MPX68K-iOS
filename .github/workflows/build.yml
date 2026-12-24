@@ -19,9 +19,11 @@ jobs:
       - uses: actions/checkout@v7
       - name: Build and run emulation-core tests
         run: make -C tests/core
+      - name: Build and run Musashi tests
+        run: make -C tests/core musashi
       - name: Build and run MT-32 bridge tests (no ROMs)
         run: make -C tests/mt32
-      - name: Build and run SC-55 bridge tests (no ROMs)
+      - name: Build and run SC-55 sound chip tests (no ROMs)
         run: make -C tests/sc55
 
   ios-build:

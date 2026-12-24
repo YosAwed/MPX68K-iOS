@@ -534,21 +534,119 @@ private final class DriveSlotView: UIView {
 
 // MARK: - MIDI module LCDs
 
-/// 5x8 dot patterns of the modules' LCD characters, from the character ROM table in the
-/// SC-55 core (an HD44780-style font; the MT-32's LCD shows the same ASCII shapes).
+/// 5x7 dot patterns for printable ASCII (0x20...0x7E), bit 4 = leftmost dot.
+/// Used by both the SC-55 and MT-32 front-panel LCD views.
 enum LCDCharacterROM {
-    private static let rom: [[UInt8]] = (0..<256).map { code -> [UInt8] in
-        var rows = [UInt8](repeating: 0, count: 8)
-        X68SC55_LCDGlyph(UInt8(code), nil, &rows)
-        return rows
-    }
+    private static let blank: [UInt8] = [0, 0, 0, 0, 0, 0, 0]
 
-    /// Dot rows of `code` (bit 4 = leftmost dot). Codes below 16 are the 8 user glyphs in `cgram`.
-    static func rows(_ code: UInt8, cgram: [UInt8] = []) -> [UInt8] {
-        guard code < 16 else { return rom[Int(code)] }
-        let start = Int(code & 7) * 8
-        guard cgram.count >= start + 8 else { return rom[0] }
-        return Array(cgram[start..<start + 8])
+    private static let ascii: [[UInt8]] = [
+        // 0x20 ' ' ... 0x2F '/'
+        [0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00], // ' '
+        [0x04, 0x04, 0x04, 0x04, 0x04, 0x00, 0x04], // '!'
+        [0x0A, 0x0A, 0x0A, 0x00, 0x00, 0x00, 0x00], // '"'
+        [0x0A, 0x0A, 0x1F, 0x0A, 0x1F, 0x0A, 0x0A], // '#'
+        [0x04, 0x0F, 0x14, 0x0E, 0x05, 0x1E, 0x04], // '$'
+        [0x18, 0x19, 0x02, 0x04, 0x08, 0x13, 0x03], // '%'
+        [0x0C, 0x12, 0x14, 0x08, 0x15, 0x12, 0x0D], // '&'
+        [0x06, 0x04, 0x08, 0x00, 0x00, 0x00, 0x00], // '''
+        [0x02, 0x04, 0x08, 0x08, 0x08, 0x04, 0x02], // '('
+        [0x08, 0x04, 0x02, 0x02, 0x02, 0x04, 0x08], // ')'
+        [0x00, 0x04, 0x15, 0x0E, 0x15, 0x04, 0x00], // '*'
+        [0x00, 0x04, 0x04, 0x1F, 0x04, 0x04, 0x00], // '+'
+        [0x00, 0x00, 0x00, 0x00, 0x06, 0x04, 0x08], // ','
+        [0x00, 0x00, 0x00, 0x1F, 0x00, 0x00, 0x00], // '-'
+        [0x00, 0x00, 0x00, 0x00, 0x00, 0x0C, 0x0C], // '.'
+        [0x00, 0x01, 0x02, 0x04, 0x08, 0x10, 0x00], // '/'
+        // 0x30 '0' ... 0x3F '?'
+        [0x0E, 0x11, 0x13, 0x15, 0x19, 0x11, 0x0E], // '0'
+        [0x04, 0x0C, 0x04, 0x04, 0x04, 0x04, 0x0E], // '1'
+        [0x0E, 0x11, 0x01, 0x02, 0x04, 0x08, 0x1F], // '2'
+        [0x1F, 0x02, 0x04, 0x02, 0x01, 0x11, 0x0E], // '3'
+        [0x02, 0x06, 0x0A, 0x12, 0x1F, 0x02, 0x02], // '4'
+        [0x1F, 0x10, 0x1E, 0x01, 0x01, 0x11, 0x0E], // '5'
+        [0x06, 0x08, 0x10, 0x1E, 0x11, 0x11, 0x0E], // '6'
+        [0x1F, 0x01, 0x02, 0x04, 0x08, 0x08, 0x08], // '7'
+        [0x0E, 0x11, 0x11, 0x0E, 0x11, 0x11, 0x0E], // '8'
+        [0x0E, 0x11, 0x11, 0x0F, 0x01, 0x02, 0x0C], // '9'
+        [0x00, 0x0C, 0x0C, 0x00, 0x0C, 0x0C, 0x00], // ':'
+        [0x00, 0x0C, 0x0C, 0x00, 0x0C, 0x04, 0x08], // ';'
+        [0x02, 0x04, 0x08, 0x10, 0x08, 0x04, 0x02], // '<'
+        [0x00, 0x00, 0x1F, 0x00, 0x1F, 0x00, 0x00], // '='
+        [0x08, 0x04, 0x02, 0x01, 0x02, 0x04, 0x08], // '>'
+        [0x0E, 0x11, 0x01, 0x02, 0x04, 0x00, 0x04], // '?'
+        // 0x40 '@' ... 0x4F 'O'
+        [0x0E, 0x11, 0x01, 0x0D, 0x15, 0x15, 0x0E], // '@'
+        [0x0E, 0x11, 0x11, 0x11, 0x1F, 0x11, 0x11], // 'A'
+        [0x1E, 0x11, 0x11, 0x1E, 0x11, 0x11, 0x1E], // 'B'
+        [0x0E, 0x11, 0x10, 0x10, 0x10, 0x11, 0x0E], // 'C'
+        [0x1C, 0x12, 0x11, 0x11, 0x11, 0x12, 0x1C], // 'D'
+        [0x1F, 0x10, 0x10, 0x1E, 0x10, 0x10, 0x1F], // 'E'
+        [0x1F, 0x10, 0x10, 0x1E, 0x10, 0x10, 0x10], // 'F'
+        [0x0E, 0x11, 0x10, 0x17, 0x11, 0x11, 0x0F], // 'G'
+        [0x11, 0x11, 0x11, 0x1F, 0x11, 0x11, 0x11], // 'H'
+        [0x0E, 0x04, 0x04, 0x04, 0x04, 0x04, 0x0E], // 'I'
+        [0x07, 0x02, 0x02, 0x02, 0x02, 0x12, 0x0C], // 'J'
+        [0x11, 0x12, 0x14, 0x18, 0x14, 0x12, 0x11], // 'K'
+        [0x10, 0x10, 0x10, 0x10, 0x10, 0x10, 0x1F], // 'L'
+        [0x11, 0x1B, 0x15, 0x15, 0x11, 0x11, 0x11], // 'M'
+        [0x11, 0x11, 0x19, 0x15, 0x13, 0x11, 0x11], // 'N'
+        [0x0E, 0x11, 0x11, 0x11, 0x11, 0x11, 0x0E], // 'O'
+        // 0x50 'P' ... 0x5F '_'
+        [0x1E, 0x11, 0x11, 0x1E, 0x10, 0x10, 0x10], // 'P'
+        [0x0E, 0x11, 0x11, 0x11, 0x15, 0x12, 0x0D], // 'Q'
+        [0x1E, 0x11, 0x11, 0x1E, 0x14, 0x12, 0x11], // 'R'
+        [0x0F, 0x10, 0x10, 0x0E, 0x01, 0x01, 0x1E], // 'S'
+        [0x1F, 0x04, 0x04, 0x04, 0x04, 0x04, 0x04], // 'T'
+        [0x11, 0x11, 0x11, 0x11, 0x11, 0x11, 0x0E], // 'U'
+        [0x11, 0x11, 0x11, 0x11, 0x11, 0x0A, 0x04], // 'V'
+        [0x11, 0x11, 0x11, 0x15, 0x15, 0x15, 0x0A], // 'W'
+        [0x11, 0x11, 0x0A, 0x04, 0x0A, 0x11, 0x11], // 'X'
+        [0x11, 0x11, 0x11, 0x0A, 0x04, 0x04, 0x04], // 'Y'
+        [0x1F, 0x01, 0x02, 0x04, 0x08, 0x10, 0x1F], // 'Z'
+        [0x0E, 0x08, 0x08, 0x08, 0x08, 0x08, 0x0E], // '['
+        [0x00, 0x10, 0x08, 0x04, 0x02, 0x01, 0x00], // '\'
+        [0x0E, 0x02, 0x02, 0x02, 0x02, 0x02, 0x0E], // ']'
+        [0x04, 0x0A, 0x11, 0x00, 0x00, 0x00, 0x00], // '^'
+        [0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x1F], // '_'
+        // 0x60 '`' ... 0x6F 'o'
+        [0x08, 0x04, 0x02, 0x00, 0x00, 0x00, 0x00], // '`'
+        [0x00, 0x00, 0x0E, 0x01, 0x0F, 0x11, 0x0F], // 'a'
+        [0x10, 0x10, 0x16, 0x19, 0x11, 0x11, 0x1E], // 'b'
+        [0x00, 0x00, 0x0E, 0x10, 0x10, 0x11, 0x0E], // 'c'
+        [0x01, 0x01, 0x0D, 0x13, 0x11, 0x11, 0x0F], // 'd'
+        [0x00, 0x00, 0x0E, 0x11, 0x1F, 0x10, 0x0E], // 'e'
+        [0x06, 0x09, 0x08, 0x1C, 0x08, 0x08, 0x08], // 'f'
+        [0x00, 0x0F, 0x11, 0x11, 0x0F, 0x01, 0x0E], // 'g'
+        [0x10, 0x10, 0x16, 0x19, 0x11, 0x11, 0x11], // 'h'
+        [0x04, 0x00, 0x0C, 0x04, 0x04, 0x04, 0x0E], // 'i'
+        [0x02, 0x00, 0x06, 0x02, 0x02, 0x12, 0x0C], // 'j'
+        [0x10, 0x10, 0x12, 0x14, 0x18, 0x14, 0x12], // 'k'
+        [0x0C, 0x04, 0x04, 0x04, 0x04, 0x04, 0x0E], // 'l'
+        [0x00, 0x00, 0x1A, 0x15, 0x15, 0x11, 0x11], // 'm'
+        [0x00, 0x00, 0x16, 0x19, 0x11, 0x11, 0x11], // 'n'
+        [0x00, 0x00, 0x0E, 0x11, 0x11, 0x11, 0x0E], // 'o'
+        // 0x70 'p' ... 0x7E '~'
+        [0x00, 0x00, 0x1E, 0x11, 0x1E, 0x10, 0x10], // 'p'
+        [0x00, 0x00, 0x0D, 0x13, 0x0F, 0x01, 0x01], // 'q'
+        [0x00, 0x00, 0x16, 0x19, 0x10, 0x10, 0x10], // 'r'
+        [0x00, 0x00, 0x0E, 0x10, 0x0E, 0x01, 0x1E], // 's'
+        [0x08, 0x08, 0x1C, 0x08, 0x08, 0x09, 0x06], // 't'
+        [0x00, 0x00, 0x11, 0x11, 0x11, 0x13, 0x0D], // 'u'
+        [0x00, 0x00, 0x11, 0x11, 0x11, 0x0A, 0x04], // 'v'
+        [0x00, 0x00, 0x11, 0x11, 0x15, 0x15, 0x0A], // 'w'
+        [0x00, 0x00, 0x11, 0x0A, 0x04, 0x0A, 0x11], // 'x'
+        [0x00, 0x00, 0x11, 0x11, 0x0F, 0x01, 0x0E], // 'y'
+        [0x00, 0x00, 0x1F, 0x02, 0x04, 0x08, 0x1F], // 'z'
+        [0x02, 0x04, 0x04, 0x08, 0x04, 0x04, 0x02], // '{'
+        [0x04, 0x04, 0x04, 0x04, 0x04, 0x04, 0x04], // '|'
+        [0x08, 0x04, 0x04, 0x02, 0x04, 0x04, 0x08], // '}'
+        [0x00, 0x00, 0x08, 0x15, 0x02, 0x00, 0x00], // '~'
+    ]
+
+    /// Dot rows of `code` (bit 4 = leftmost dot).
+    static func rows(_ code: UInt8) -> [UInt8] {
+        guard code >= 0x20 && code <= 0x7E else { return blank }
+        return ascii[Int(code - 0x20)]
     }
 }
 
@@ -618,14 +716,21 @@ class DotMatrixLCDView: UIView {
     }
 }
 
-/// The SC-55's LCD, laid out like the panel picture of Nuked SC-55 (lcd.cpp): the part's
-/// parameters on the left, the level bars of the 16 parts on the right. The bars are
-/// user glyphs that the firmware redraws.
+/// The SC-55's LCD: the selected part's parameters on the left, and the 16 parts'
+/// level bars on the right, populated from SC55Native's live panel state.
 final class SC55LCDView: DotMatrixLCDView {
     struct State: Equatable {
-        var ddram = [UInt8](repeating: 0x20, count: 80)
-        var cgram = [UInt8](repeating: 0, count: 64)
-        var enabled = false
+        var active = false
+        var part: UInt8 = 0
+        var program: UInt8 = 0
+        var level: UInt8 = 100
+        var pan: UInt8 = 64
+        var reverb: UInt8 = 40
+        var chorus: UInt8 = 0
+        var keyShift: Int8 = 0
+        var midiChannel: UInt8 = 0
+        var instrumentName = ""
+        var partLevels = [UInt8](repeating: 0, count: 16)
     }
 
     var state = State() {
@@ -640,24 +745,22 @@ final class SC55LCDView: DotMatrixLCDView {
     static let aspectRatio = canvasRect.width / canvasRect.height
     override var canvas: CGRect { Self.canvasRect }
 
-    /// A field of characters: its position in display RAM and on the panel.
     private struct Field {
         let label: String
-        let start: Int
         let count: Int
         let x: CGFloat
         let y: CGFloat
     }
 
     private static let fields = [
-        Field(label: "PART", start: 0, count: 3, x: 34, y: 11),
-        Field(label: "INSTRUMENT", start: 3, count: 16, x: 153, y: 11),
-        Field(label: "LEVEL", start: 40, count: 3, x: 34, y: 75),
-        Field(label: "PAN", start: 43, count: 3, x: 153, y: 75),
-        Field(label: "REVERB", start: 49, count: 3, x: 34, y: 139),
-        Field(label: "CHORUS", start: 46, count: 3, x: 153, y: 139),
-        Field(label: "KEY SHIFT", start: 52, count: 3, x: 34, y: 203),
-        Field(label: "MIDI CH", start: 55, count: 3, x: 153, y: 203),
+        Field(label: "PART", count: 3, x: 34, y: 11),
+        Field(label: "INSTRUMENT", count: 16, x: 153, y: 11),
+        Field(label: "LEVEL", count: 3, x: 34, y: 75),
+        Field(label: "PAN", count: 3, x: 153, y: 75),
+        Field(label: "REVERB", count: 3, x: 34, y: 139),
+        Field(label: "CHORUS", count: 3, x: 153, y: 139),
+        Field(label: "KEY SHIFT", count: 3, x: 34, y: 203),
+        Field(label: "MIDI CH", count: 3, x: 153, y: 203),
     ]
 
     private static let labelAttributes: [NSAttributedString.Key: Any] = [
@@ -677,28 +780,51 @@ final class SC55LCDView: DotMatrixLCDView {
         fatalError("init(coder:) has not been implemented")
     }
 
-    private func code(at index: Int) -> UInt8 {
-        state.enabled && index < state.ddram.count ? state.ddram[index] : 0x20
+    private func fieldText(at index: Int) -> String {
+        guard state.active else { return "" }
+        switch index {
+        case 0: return String(format: "A%02u", UInt(state.part) + 1)
+        case 1: return String(format: "%03u %@", UInt(state.program) + 1, state.instrumentName)
+        case 2: return String(format: "%3u", UInt(state.level))
+        case 3:
+            if state.pan == 0 { return "RND" }
+            let offset = Int(state.pan) - 64
+            if offset == 0 { return "  0" }
+            return offset < 0 ? String(format: "L%02d", -offset) : String(format: "R%02d", offset)
+        case 4: return String(format: "%3u", UInt(state.reverb))
+        case 5: return String(format: "%3u", UInt(state.chorus))
+        case 6:
+            if state.keyShift == 0 { return "  0" }
+            return String(format: "%+3d", Int(state.keyShift))
+        case 7:
+            return state.midiChannel < 16 ? String(format: "%3u", UInt(state.midiChannel) + 1) : "OFF"
+        default: return ""
+        }
     }
 
     override func drawDots(lit: inout [CGRect], unlit: inout [CGRect]) {
-        for field in Self.fields {
+        for (index, field) in Self.fields.enumerated() {
+            let bytes = Array(fieldText(at: index).utf8)
             for i in 0..<field.count {
-                addGlyph(LCDCharacterROM.rows(code(at: field.start + i), cgram: state.cgram),
+                let code = i < bytes.count ? bytes[i] : 0x20
+                addGlyph(LCDCharacterROM.rows(code),
                          at: CGPoint(x: field.x + CGFloat(i) * 35, y: field.y), rows: 7, columns: 5,
                          dot: CGSize(width: 5, height: 5), pitch: CGSize(width: 6, height: 6),
                          lit: &lit, unlit: &unlit)
             }
         }
-        // 16 parts x 16 steps: upper and lower halves of 3 full characters and one
-        // character's first column.
-        for half in 0..<2 {
-            for column in 0..<4 {
-                addGlyph(LCDCharacterROM.rows(code(at: 20 + column + half * 40), cgram: state.cgram),
-                         at: CGPoint(x: 293 + CGFloat(column) * 130, y: 71 + CGFloat(half) * 88),
-                         rows: 8, columns: column == 3 ? 1 : 5,
-                         dot: CGSize(width: 24, height: 9), pitch: CGSize(width: 26, height: 11),
-                         lit: &lit, unlit: &unlit)
+        // 16 parts x 16 steps (bottom-up).
+        for part in 0..<16 {
+            let level = state.active && part < state.partLevels.count ? Int(state.partLevels[part]) : 0
+            let x = 293 + CGFloat(part) * 26
+            for step in 0..<16 {
+                let row = 15 - step
+                let rect = CGRect(x: x, y: 71 + CGFloat(row) * 11, width: 24, height: 9)
+                if step < level {
+                    lit.append(rect)
+                } else {
+                    unlit.append(rect)
+                }
             }
         }
     }
@@ -711,11 +837,9 @@ final class SC55LCDView: DotMatrixLCDView {
     }
 
     private func fieldsDescription() -> String {
-        guard state.enabled else { return "" }
-        return Self.fields.map { field -> String in
-            let bytes = (0..<field.count).map { code(at: field.start + $0) }
-            let text = String(decoding: bytes.map { (0x20..<0x7f).contains($0) ? $0 : 0x20 }, as: UTF8.self)
-            return "\(field.label) \(text.trimmingCharacters(in: .whitespaces))"
+        guard state.active else { return "" }
+        return Self.fields.enumerated().map { index, field in
+            "\(field.label) \(fieldText(at: index).trimmingCharacters(in: .whitespaces))"
         }.joined(separator: "、")
     }
 }
@@ -853,11 +977,25 @@ private final class ModulePanelView: UIView {
     func updateFromCore() {
         switch kind {
         case .sc55:
-            var ddram = [UInt8](repeating: 0x20, count: 80)
-            var cgram = [UInt8](repeating: 0, count: 64)
-            var enabled = false
-            guard X68SC55_GetLCD(&ddram, &cgram, &enabled) else { return }
-            (lcd as? SC55LCDView)?.state = SC55LCDView.State(ddram: ddram, cgram: cgram, enabled: enabled)
+            var panel = X68NativePanelState()
+            guard X68Native_GetPanelState(&panel) else { return }
+            let name = withUnsafePointer(to: &panel.instrumentName) {
+                $0.withMemoryRebound(to: CChar.self, capacity: 13) { String(cString: $0) }
+            }
+            let levels: [UInt8] = withUnsafeBytes(of: &panel.partLevels) { Array($0.prefix(16)) }
+            (lcd as? SC55LCDView)?.state = SC55LCDView.State(
+                active: panel.active,
+                part: panel.part,
+                program: panel.program,
+                level: panel.level,
+                pan: panel.pan,
+                reverb: panel.reverb,
+                chorus: panel.chorus,
+                keyShift: panel.keyShift,
+                midiChannel: panel.midiChannel,
+                instrumentName: name,
+                partLevels: levels
+            )
         case .mt32:
             var text = [CChar](repeating: 0, count: 21)
             var led = false

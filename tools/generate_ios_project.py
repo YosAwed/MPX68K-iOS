@@ -53,9 +53,12 @@ IOS_RESOURCES = [
     f"{IOS_DIR}/Assets.xcassets",
     f"{IOS_DIR}/PrivacyInfo.xcprivacy",
     "Settings.bundle",
+    "LICENSE",
     "ATTRIBUTION.md",
-    "LICENSES/GPL-2.0.txt",
-    "LICENSES/ThirdPartyNotices.txt",
+    "LICENSES/THIRD_PARTY_NOTICES.txt",
+    "LICENSES/kero_src.txt",
+    "X68000 Shared/px68k/fmgen/readme.txt",
+    "X68000 Shared/px68k/fmgen/MODIFICATIONS.md",
     "X68000 Shared/MT32/COPYING.LESSER.txt",
 ]
 IOS_VARIANT_RESOURCES = [
@@ -65,13 +68,13 @@ IOS_REFERENCE_ONLY = [
     f"{IOS_DIR}/Info.plist",
 ]
 
-# The macOS target links c68k as a static library from c68k.xcodeproj.
-# The iOS target compiles the same sources directly.
-C68K_SOURCES = [
-    "X68000 Shared/px68k/m68000/c68k/c68k.c",
-    "X68000 Shared/px68k/m68000/c68k/c68kexec.c",
-]
-C68K_FLAGS = "-O2"
+# Musashi CPU core sources (shared with X68000.xcodeproj) get -O2 even in
+# Debug builds so the emulator runs smoothly in the simulator and on device.
+OPTIMIZED_CORE_SOURCES = {
+    "X68000 Shared/px68k/m68000/musashi/m68kcpu.c": "-O2",
+    "X68000 Shared/px68k/m68000/musashi/m68kops.c": "-O2",
+    "X68000 Shared/px68k/m68000/musashi/softfloat/softfloat.c": "-O2",
+}
 
 FILE_TYPES = {
     ".swift": "sourcecode.swift",
@@ -289,7 +292,7 @@ class ProjectBuilder:
 
 
 def target_settings(debug):
-    defs = ["HAVE_C68K", "C68K_NO_JUMP_TABLE", "TARGET_IOS"]
+    defs = ["HAVE_MUSASHI", "TARGET_IOS"]
     if debug:
         defs = ["DEBUG=1", "$(inherited)"] + defs
     settings = {
@@ -381,7 +384,7 @@ def config_list(builder, owner, settings_fn):
 
 
 def main():
-    missing = [p for p in IOS_SOURCES + IOS_RESOURCES + IOS_VARIANT_RESOURCES + IOS_REFERENCE_ONLY + C68K_SOURCES
+    missing = [p for p in IOS_SOURCES + IOS_RESOURCES + IOS_VARIANT_RESOURCES + IOS_REFERENCE_ONLY
                if not os.path.exists(os.path.join(ROOT, p))]
     if missing:
         sys.exit("missing files: " + ", ".join(missing))
@@ -390,8 +393,9 @@ def main():
     builder = ProjectBuilder()
 
     source_ids = []
-    for path, flags in mac_sources + [(p, None) for p in IOS_SOURCES] + [(p, C68K_FLAGS) for p in C68K_SOURCES]:
-        source_ids.append(builder.build_file("sources", builder.file_ref(path), path, flags))
+    for path, flags in mac_sources + [(p, None) for p in IOS_SOURCES]:
+        effective_flags = flags or OPTIMIZED_CORE_SOURCES.get(path)
+        source_ids.append(builder.build_file("sources", builder.file_ref(path), path, effective_flags))
 
     resource_ids = []
     for path, _ in mac_resources + [(p, None) for p in IOS_RESOURCES]:

@@ -26,7 +26,10 @@
 		07B71D7D243A350500953E25 /* MIDIController.swift in Sources */ = {isa = PBXBuildFile; fileRef = 07B71D7B243A350500953E25 /* MIDIController.swift */; };
 		07E6EF302430CC1B0034E485 /* IPLROM_DAT.c in Sources */ = {isa = PBXBuildFile; fileRef = 07E6EF2E2430CC1B0034E485 /* IPLROM_DAT.c */; };
 		07E6EF332430CCAE0034E485 /* CGROM_DAT.c in Sources */ = {isa = PBXBuildFile; fileRef = 07E6EF312430CCAE0034E485 /* CGROM_DAT.c */; };
-		07F4C6C8243065F9002CF5CA /* m68000.c in Sources */ = {isa = PBXBuildFile; fileRef = 07F4C6C6243065F9002CF5CA /* m68000.c */; };
+		DB000000243065F9002CF5CA /* musashi_adapter.c in Sources */ = {isa = PBXBuildFile; fileRef = DA000000243065F9002CF5CA /* musashi_adapter.c */; };
+		DB000001243065F9002CF5CA /* m68kcpu.c in Sources */ = {isa = PBXBuildFile; fileRef = DA000001243065F9002CF5CA /* m68kcpu.c */; };
+		DB000002243065F9002CF5CA /* m68kops.c in Sources */ = {isa = PBXBuildFile; fileRef = DA000002243065F9002CF5CA /* m68kops.c */; };
+		DB000003243065F9002CF5CA /* softfloat.c in Sources */ = {isa = PBXBuildFile; fileRef = DA000003243065F9002CF5CA /* softfloat.c */; };
 		07F4C6DD2430664B002CF5CA /* fmg_wrap.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 07F4C6C92430664A002CF5CA /* fmg_wrap.cpp */; };
 		07F4C6DF2430664B002CF5CA /* fmtimer.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 07F4C6CA2430664A002CF5CA /* fmtimer.cpp */; };
 		07F4C6E12430664B002CF5CA /* opm.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 07F4C6CB2430664A002CF5CA /* opm.cpp */; };
@@ -90,12 +93,8 @@
 		AA000001300000000000AA01 /* MonitorView.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA000002300000000000AA01 /* MonitorView.swift */; };
 		AA000003300000000000AA01 /* MonitorWindowController.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA000004300000000000AA01 /* MonitorWindowController.swift */; };
 		B3CFCB3297CDB60B3CF637D2 /* SC55Synthesizer.swift in Sources */ = {isa = PBXBuildFile; fileRef = FE8CD27A179700D7990E7DD5 /* SC55Synthesizer.swift */; };
-		539045C9E96A0C04EF9B0815 /* mcu.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 51F5475CE1B3A7C745247693 /* mcu.cpp */; settings = {COMPILER_FLAGS = "-O2"; }; };
-		ED92843DEF8A287E5FD660E9 /* mcu_interrupt.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 93E63580A029C28D0ECC6794 /* mcu_interrupt.cpp */; settings = {COMPILER_FLAGS = "-O2"; }; };
-		1F94F3C9CD715F01BB8FAD86 /* mcu_opcodes.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 4901D98E3659EB73C462A3DA /* mcu_opcodes.cpp */; settings = {COMPILER_FLAGS = "-O2"; }; };
-		4FAB13001B3FF6F5A38E0C15 /* mcu_timer.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 42B05041DA884D8227AB33B9 /* mcu_timer.cpp */; settings = {COMPILER_FLAGS = "-O2"; }; };
-		89488EEEB3E26D31F19962AC /* pcm.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 82E8B7C0D87A1C70AD5CFA07 /* pcm.cpp */; settings = {COMPILER_FLAGS = "-O2"; }; };
-		F5D8EC3483043D3A68675204 /* submcu.cpp in Sources */ = {isa = PBXBuildFile; fileRef = C4D5CB257320BD46BF1A9F41 /* submcu.cpp */; settings = {COMPILER_FLAGS = "-O2"; }; };
+		A6C2954BF421849E30ACD100 /* ControlROM.cpp in Sources */ = {isa = PBXBuildFile; fileRef = A6C2954BF421849E30ACD200 /* ControlROM.cpp */; settings = {COMPILER_FLAGS = "-O2"; }; };
+		A6C2954BF421849E30ACD101 /* Native.cpp in Sources */ = {isa = PBXBuildFile; fileRef = A6C2954BF421849E30ACD201 /* Native.cpp */; settings = {COMPILER_FLAGS = "-O2"; }; };
 		12EE5D1B9B926EE6E51A40C4 /* MT32Synthesizer.swift in Sources */ = {isa = PBXBuildFile; fileRef = B746115288B490E7F55CE19B /* MT32Synthesizer.swift */; };
 		D9CE45E966DEBFB9D03BA3DF /* MT32Bridge.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 8460D096E96DC2E532BF80E2 /* MT32Bridge.cpp */; settings = {COMPILER_FLAGS = "-O2"; }; };
 		86BE58F3974E17EF3519EB78 /* Analog.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 5A638558DC34995D7B2F7CE1 /* Analog.cpp */; settings = {COMPILER_FLAGS = "-O2"; }; };
@@ -167,6 +166,10 @@
 		07E6EF2E2430CC1B0034E485 /* IPLROM_DAT.c */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.c; path = IPLROM_DAT.c; sourceTree = "<group>"; };
 		07E6EF312430CCAE0034E485 /* CGROM_DAT.c */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.c; path = CGROM_DAT.c; sourceTree = "<group>"; };
 		07F4C6C5243065F9002CF5CA /* m68000.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; path = m68000.h; sourceTree = "<group>"; };
+		DA000000243065F9002CF5CA /* musashi_adapter.c */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.c; path = musashi_adapter.c; sourceTree = "<group>"; };
+		DA000001243065F9002CF5CA /* m68kcpu.c */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.c; path = musashi/m68kcpu.c; sourceTree = "<group>"; };
+		DA000002243065F9002CF5CA /* m68kops.c */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.c; path = musashi/m68kops.c; sourceTree = "<group>"; };
+		DA000003243065F9002CF5CA /* softfloat.c */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.c; path = musashi/softfloat/softfloat.c; sourceTree = "<group>"; };
 		07F4C6C6243065F9002CF5CA /* m68000.c */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.c; path = m68000.c; sourceTree = "<group>"; };
 		07F4C6C92430664A002CF5CA /* fmg_wrap.cpp */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.cpp.cpp; path = fmg_wrap.cpp; sourceTree = "<group>"; };
 		07F4C6CA2430664A002CF5CA /* fmtimer.cpp */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.cpp.cpp; path = fmtimer.cpp; sourceTree = "<group>"; };
@@ -299,12 +302,8 @@
 		AA000002300000000000AA01 /* MonitorView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MonitorView.swift; sourceTree = "<group>"; };
 		AA000004300000000000AA01 /* MonitorWindowController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MonitorWindowController.swift; sourceTree = "<group>"; };
 		FE8CD27A179700D7990E7DD5 /* SC55Synthesizer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "SC55/SC55Synthesizer.swift"; sourceTree = "<group>"; };
-		51F5475CE1B3A7C745247693 /* mcu.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; path = "SC55/core/mcu.cpp"; sourceTree = "<group>"; };
-		93E63580A029C28D0ECC6794 /* mcu_interrupt.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; path = "SC55/core/mcu_interrupt.cpp"; sourceTree = "<group>"; };
-		4901D98E3659EB73C462A3DA /* mcu_opcodes.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; path = "SC55/core/mcu_opcodes.cpp"; sourceTree = "<group>"; };
-		42B05041DA884D8227AB33B9 /* mcu_timer.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; path = "SC55/core/mcu_timer.cpp"; sourceTree = "<group>"; };
-		82E8B7C0D87A1C70AD5CFA07 /* pcm.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; path = "SC55/core/pcm.cpp"; sourceTree = "<group>"; };
-		C4D5CB257320BD46BF1A9F41 /* submcu.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; path = "SC55/core/submcu.cpp"; sourceTree = "<group>"; };
+		A6C2954BF421849E30ACD200 /* ControlROM.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; path = "SC55Native/ControlROM.cpp"; sourceTree = "<group>"; };
+		A6C2954BF421849E30ACD201 /* Native.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; path = "SC55Native/Native.cpp"; sourceTree = "<group>"; };
 		B746115288B490E7F55CE19B /* MT32Synthesizer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "MT32/MT32Synthesizer.swift"; sourceTree = "<group>"; };
 		8460D096E96DC2E532BF80E2 /* MT32Bridge.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; path = "MT32/MT32Bridge.cpp"; sourceTree = "<group>"; };
 		5A638558DC34995D7B2F7CE1 /* Analog.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; path = "MT32/mt32emu/Analog.cpp"; sourceTree = "<group>"; };
@@ -388,12 +387,8 @@
 				0758DC5D243EFD830097E86C /* ConfigScene.swift */,
 				07A528BB24389F5300AFD00D /* X68MouseController.swift */,
 				FE8CD27A179700D7990E7DD5 /* SC55Synthesizer.swift */,
-				51F5475CE1B3A7C745247693 /* mcu.cpp */,
-				93E63580A029C28D0ECC6794 /* mcu_interrupt.cpp */,
-				4901D98E3659EB73C462A3DA /* mcu_opcodes.cpp */,
-				42B05041DA884D8227AB33B9 /* mcu_timer.cpp */,
-				82E8B7C0D87A1C70AD5CFA07 /* pcm.cpp */,
-				C4D5CB257320BD46BF1A9F41 /* submcu.cpp */,
+				A6C2954BF421849E30ACD200 /* ControlROM.cpp */,
+				A6C2954BF421849E30ACD201 /* Native.cpp */,
 				B746115288B490E7F55CE19B /* MT32Synthesizer.swift */,
 				8460D096E96DC2E532BF80E2 /* MT32Bridge.cpp */,
 				5A638558DC34995D7B2F7CE1 /* Analog.cpp */,
@@ -511,6 +506,10 @@
 		07F86411242F967D00CBB224 /* m68000 */ = {
 			isa = PBXGroup;
 			children = (
+				DA000000243065F9002CF5CA /* musashi_adapter.c */,
+				DA000001243065F9002CF5CA /* m68kcpu.c */,
+				DA000002243065F9002CF5CA /* m68kops.c */,
+				DA000003243065F9002CF5CA /* softfloat.c */,
 				07F4C6C6243065F9002CF5CA /* m68000.c */,
 				07F4C6C5243065F9002CF5CA /* m68000.h */,
 				07F4C679243065E0002CF5CA /* c68k */,
@@ -737,7 +736,10 @@
 				535D07B42E685E2900CF5265 /* GameViewController.swift in Sources */,
 				07F4C7542430667D002CF5CA /* ioc.c in Sources */,
 				07F86410242F94BB00CBB224 /* fake.c in Sources */,
-				07F4C6C8243065F9002CF5CA /* m68000.c in Sources */,
+				DB000000243065F9002CF5CA /* musashi_adapter.c in Sources */,
+				DB000001243065F9002CF5CA /* m68kcpu.c in Sources */,
+				DB000002243065F9002CF5CA /* m68kops.c in Sources */,
+				DB000003243065F9002CF5CA /* softfloat.c in Sources */,
 				07F864B9242F97BE00CBB224 /* joystick.c in Sources */,
 				07A528BD24389F5300AFD00D /* X68MouseController.swift in Sources */,
 				07F863CB242F93EA00CBB224 /* GameScene.swift in Sources */,
@@ -784,12 +786,8 @@
 				07F4C7402430667D002CF5CA /* fdd.c in Sources */,
 				535D07B02E685E0300CF5265 /* ppi.c in Sources */,
 				B3CFCB3297CDB60B3CF637D2 /* SC55Synthesizer.swift in Sources */,
-				539045C9E96A0C04EF9B0815 /* mcu.cpp in Sources */,
-				ED92843DEF8A287E5FD660E9 /* mcu_interrupt.cpp in Sources */,
-				1F94F3C9CD715F01BB8FAD86 /* mcu_opcodes.cpp in Sources */,
-				4FAB13001B3FF6F5A38E0C15 /* mcu_timer.cpp in Sources */,
-				89488EEEB3E26D31F19962AC /* pcm.cpp in Sources */,
-				F5D8EC3483043D3A68675204 /* submcu.cpp in Sources */,
+				A6C2954BF421849E30ACD100 /* ControlROM.cpp in Sources */,
+				A6C2954BF421849E30ACD101 /* Native.cpp in Sources */,
 				12EE5D1B9B926EE6E51A40C4 /* MT32Synthesizer.swift in Sources */,
 				D9CE45E966DEBFB9D03BA3DF /* MT32Bridge.cpp in Sources */,
 				86BE58F3974E17EF3519EB78 /* Analog.cpp in Sources */,
@@ -1001,8 +999,7 @@
 				GCC_PREPROCESSOR_DEFINITIONS = (
 					"DEBUG=1",
 					"$(inherited)",
-					HAVE_C68K,
-					C68K_NO_JUMP_TABLE,
+					HAVE_MUSASHI,
 					TARGET_MACOS,
 				);
 				GCC_WARN_UNUSED_VALUE = NO;
@@ -1023,7 +1020,7 @@
 				MACOSX_DEPLOYMENT_TARGET = 12.0;
 				MARKETING_VERSION = 4.5;
 				OTHER_CFLAGS = "";
-				OTHER_LDFLAGS = "-lc68k_mac_DEBUG";
+				OTHER_LDFLAGS = "";
 				PRODUCT_BUNDLE_IDENTIFIER = NANKIN.X68000;
 				PRODUCT_MODULE_NAME = X68000;
 				PRODUCT_NAME = MPX68K;
@@ -1054,8 +1051,7 @@
 				ENABLE_OUTGOING_NETWORK_CONNECTIONS = YES;
 				ENABLE_USER_SELECTED_FILES = readwrite;
 				GCC_PREPROCESSOR_DEFINITIONS = (
-					HAVE_C68K,
-					C68K_NO_JUMP_TABLE,
+					HAVE_MUSASHI,
 					TARGET_MACOS,
 				);
 				GCC_WARN_UNUSED_VALUE = NO;
@@ -1076,7 +1072,7 @@
 				MACOSX_DEPLOYMENT_TARGET = 12.0;
 				MARKETING_VERSION = 4.5;
 				OTHER_CFLAGS = "";
-				OTHER_LDFLAGS = "-lc68k_mac";
+				OTHER_LDFLAGS = "";
 				PRODUCT_BUNDLE_IDENTIFIER = NANKIN.X68000;
 				PRODUCT_MODULE_NAME = X68000;
 				PRODUCT_NAME = MPX68K;

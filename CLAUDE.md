@@ -31,12 +31,13 @@ python3 tools/generate_ios_project.py
 ```
 - Shared sources (Swift, C, C++) come from the macOS target's source list in `X68000.xcodeproj`. To add or remove one, change that target, then rerun the generator.
 - iOS-only sources and resources are listed in `IOS_SOURCES` / `IOS_RESOURCES` in the generator.
-- The c68k CPU core (`c68k.c`, `c68kexec.c`) is compiled directly into the iOS target. There is no separate static library to build first.
+- The Musashi MC68000 CPU core (`musashi_adapter.c`, `musashi/m68kcpu.c`, `musashi/m68kops.c`, `musashi/softfloat/softfloat.c`) is compiled directly into the iOS target (`HAVE_MUSASHI`). C68K stays in the repository only as a reference core for host tests and is neither compiled nor linked into the app.
 
 ### Running Tests
 Host-side unit tests live in `tests/` and run on any platform with a C compiler (no Xcode or ROMs required):
 ```bash
 make -C tests/core
+make -C tests/core musashi
 make -C tests/mt32
 make -C tests/sc55
 ```
@@ -55,7 +56,7 @@ The project keeps a shared core separated from the platform presentation layer:
 - **X68000 Shared/**: Business logic and emulation core, shared with the macOS repository
 - **X68000 iOS/**: iOS UI (view controllers, virtual pad, keyboard, iPhone Duo panels, RS-232C link)
 - **X68000 macOS/**: Kept only as the project-generation source and reference; not built here
-- **c68k/**: M68000 CPU emulator sources (compiled into the iOS target)
+- **c68k/**: Reference M68000 CPU core used only by host tests (not linked into the app)
 
 ### Core Components
 - **GameScene.swift**: Main SpriteKit-based emulation viewport and input handling
@@ -64,7 +65,7 @@ The project keeps a shared core separated from the platform presentation layer:
 - **X68JoyCard.swift**: Virtual joycard with cross-platform input support
 - **px68k/**: Complete X68000 hardware emulation written in C/C++
   - `x68k/`: Hardware components (FDC, SCSI, ADPCM, graphics, CRTC, SCC)
-  - `m68000/`: M68000 CPU wrapper using C68K
+  - `m68000/`: M68000 CPU wrapper using Musashi (`musashi/`, `musashi_adapter.c`; C68K kept as test reference only)
   - `fmgen/`: FM sound synthesis engine (C++)
   - `x11/`: Platform abstraction and main emulation loop
 

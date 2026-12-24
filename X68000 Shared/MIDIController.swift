@@ -261,12 +261,10 @@ class MIDIController {
             .appendingPathComponent("MPX68K", isDirectory: true)
     }
 
-    /// All five SC-55 ROM files exist in Documents/MPX68K (sizes are checked when loading).
+    /// A compatible SC-55 / SC-155 / SC-55mkII ROM set exists in Documents/MPX68K.
     static var hasSC55ROMsInLibrary: Bool {
         guard let folder = romLibraryFolder else { return false }
-        return SC55Synthesizer.requiredROMs.allSatisfy { name, _ in
-            FileManager.default.fileExists(atPath: folder.appendingPathComponent(name).path)
-        }
+        return SC55Synthesizer.hasROMs(in: folder)
     }
 
     /// A compatible MT-32/CM-32L control + PCM ROM pair exists in Documents/MPX68K.

@@ -15,5 +15,12 @@ test_c68k_buserr
 test_c68k_illegal
 test_c68k_fetch
 test_sprite_decode
+test_c68k_ops
+test_c68k_singlestep
+test_musashi_ops
+test_musashi_illegal
+test_musashi_buserr
+test_musashi_sprite
+test_musashi_singlestep
 *.dSYM/
 _test_image.d88

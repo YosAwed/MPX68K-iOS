@@ -1,29 +1,44 @@
 # MPX68K License Information
 
-MPX68K is a Sharp X68000 emulator for macOS. It is a derivative work that
-combines code from several upstream projects, each with its own license
-terms. See ATTRIBUTION.md for the full provenance of each component.
+MPX68K for iOS is a Sharp X68000 emulator for iPhone and iPad. It is a
+derivative work that combines code from several upstream projects, each with
+its own license terms. See ATTRIBUTION.md for the full provenance of each
+component.
 
 ## Component licenses
 
 | Component | Location | Author(s) | License |
 |-----------|----------|-----------|---------|
-| C68K (M68000 CPU core) | `X68000 Shared/px68k/m68000/c68k/` | Stephane Dallongeville (as distributed with Yabause) | GPL-2.0-or-later (see `LICENSES/GPL-2.0.txt`) |
-| px68k emulator core | `X68000 Shared/px68k/` | hissorii, based on WinX68k by Kenjo (けろぴー) | Terms of the upstream px68k / WinX68k projects |
-| Debabelizer (d68k disassembler) | `X68000 Shared/px68k/x68k/d68k.c`, `d68k.h` | Karl Stenerud (1999) | Freeware; the copyright notice must remain unaltered in source and binaries (see `d68k.h` header) |
-| fmgen (FM sound generator) | `X68000 Shared/px68k/fmgen/` | cisc (1998–2003) | cisc's distribution terms (copyright notices in source file headers) |
-| win32api compatibility layer | `X68000 Shared/px68k/win32api/` | NONAKA Kimihiro (2003) | BSD-style license with advertising clause (see `win32api/dosio.h`) |
-| Nuked SC-55 | `X68000 Shared/SC55/core/` | nukeykt and contributors | GPL-2.0-or-later (see `X68000 Shared/SC55/LICENSE`) |
-| MPX68K Swift application layer and modifications | `X68000 Shared/`, `X68000 macOS/` | GOROman, YosAwed, and contributors | Distributed under the terms compatible with the components above |
+| C68K (M68000 CPU core; source only, not in the app) | `X68000 Shared/px68k/m68000/c68k/` | Stephane Dallongeville (as distributed with Yabause) | GPL-2.0-or-later (see `LICENSES/GPL-2.0.txt`) |
+| Musashi (MC68000 CPU core of the app) | `X68000 Shared/px68k/m68000/musashi/` | Karl Stenerud; FPU code by R. Belmont | MIT. Full text is in `LICENSES/THIRD_PARTY_NOTICES.txt`. |
+| SoftFloat 2b (bundled with Musashi) | `X68000 Shared/px68k/m68000/musashi/softfloat/` | John R. Hauser | SoftFloat 2b terms: derivative works must be marked as such and keep the notice; users take responsibility for losses and indemnify the author and ICSI. Full text is in `LICENSES/THIRD_PARTY_NOTICES.txt`. |
+| WinX68k / px68k emulator core | `X68000 Shared/px68k/` | Kenjo (けろぴー / WinX68k); hissorii (px68k) | WinX68k source terms in `LICENSES/kero_src.txt` (Shift-JIS). The same unmodified file is also at `X68000 Shared/px68k/doc/kero_src.txt`. |
+| Debabelizer (d68k disassembler) | `X68000 Shared/px68k/x68k/d68k.c`, `d68k.h` | Karl Stenerud (1999) | Freeware; the copyright notice must remain unaltered in source and binaries (see `d68k.h` header and `LICENSES/THIRD_PARTY_NOTICES.txt`) |
+| fmgen (FM sound generator) | `X68000 Shared/px68k/fmgen/` | cisc (1998, 2003) | cisc's terms: state the origin, distribute only as free software, state changes to the source, ship the original readme unmodified with the source; commercial use (shareware included) needs cisc's prior consent (see `X68000 Shared/px68k/fmgen/readme.txt` and `X68000 Shared/px68k/fmgen/MODIFICATIONS.md`) |
+| win32api compatibility layer | `X68000 Shared/px68k/win32api/` | NONAKA Kimihiro (2003); Masaru OKI (2000); TooLs GmbH / Wolfgang Solfrank (1995, 1997); Paul Popelka (1992) | BSD-style licenses. Full texts are in `LICENSES/THIRD_PARTY_NOTICES.txt`. Advertising materials must display: "This product includes software developed by NONAKA Kimihiro." and "This product includes software developed by TooLs GmbH." |
+| px68k host files | `X68000 Shared/px68k/x11/keyboard.c`, `mouse.c`, `windraw.c`, `dswin.c`, `prop.c` | NONAKA Kimihiro (2003, 2008) | 2-clause BSD. Full texts are in `LICENSES/THIRD_PARTY_NOTICES.txt`. |
+| AnalogJoystick | `X68000 Shared/TAAnalogJoyStick.swift` | Dmitriy Mitrophanskiy | MIT. Full text is in `LICENSES/THIRD_PARTY_NOTICES.txt`. |
+| Munt libmt32emu (internal MT-32 sound module) | `X68000 Shared/MT32/mt32emu/` | Dean Beeler, Jerome Fisher, Sergey V. Mikayev (2003–2026); SHA-1 by Micael Hildenborg (2011) | LGPL-2.1-or-later (see `X68000 Shared/MT32/COPYING.LESSER.txt`); SHA-1 is 3-clause BSD (see `LICENSES/THIRD_PARTY_NOTICES.txt`). |
+| Internal SC-55 sound module | `X68000 Shared/SC55Native/`, `X68000 Shared/SC55/` | YosAwed and contributors | MPX68K's own code; distributed under the terms compatible with the components above |
+| MPX68K Swift application layer and modifications | `X68000 Shared/`, `X68000 iOS/`, `X68000 macOS/` | GOROman, YosAwed, and contributors | Distributed under the terms compatible with the components above |
 
 ## Note on the combined work
 
-Because the application statically links the C68K CPU core, which is
-licensed under the GNU General Public License version 2 or later, binary
-distributions of MPX68K must comply with the GPL: the corresponding source
-code must be made available, and the combined work is distributed under
-GPL-compatible terms. The full text of the GPL-2.0 is provided in
-`LICENSES/GPL-2.0.txt`.
+The application contains no GPL-licensed component: it uses Musashi for
+MC68000 emulation and MPX68K's own native SC-55 engine in place of Nuked
+SC-55. Its binary distributions must still meet the terms of every component
+they contain. In particular, Munt `libmt32emu` is licensed under the GNU
+Lesser General Public License version 2.1 or later (full text in
+`X68000 Shared/MT32/COPYING.LESSER.txt`), the WinX68k terms allow reuse only
+for non-commercial purposes, and fmgen may be distributed only as free
+software unless cisc has given prior consent.
+
+C68K, licensed under the GNU General Public License version 2 or later, is
+kept in the source repository as a reference core for the host tests. The
+application neither compiles nor links it. The GPL applies to C68K and to
+test programs built with it, and its full text is in
+`LICENSES/GPL-2.0.txt`. Earlier builds included C68K and Nuked SC-55, so the
+GPL applies to those binaries.
 
 This file is a good-faith summary by the maintainers. If you are an
 upstream author and believe a component is misattributed or mislicensed

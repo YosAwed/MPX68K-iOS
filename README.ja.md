@@ -6,7 +6,7 @@
 
 ## 主な機能
 
-- px68k コアと C68K（M68000 CPU コア）による X68000 のエミュレーション。
+- px68k コアと Musashi（MC68000 CPU コア）による X68000 のエミュレーション。
 - フロッピーディスク `.dim` `.xdf` `.2hd` `.d88` `.hdm`（2 ドライブ）。
 - ハードディスクイメージ `.hdf` `.hds`。
 - アプリの Documents フォルダにあるイメージのディスク一覧と、ファイル App などからの取り込み。
@@ -61,10 +61,10 @@ ROM には著作権があります。使用が認められた入手元のもの�
 
 内蔵音源を使うには、ROM ファイルを同じ `MPX68K` フォルダに置いてアプリを再起動します。
 
-- **SC-55:** `sc55_rom1.bin` `sc55_rom2.bin` `sc55_waverom1.bin` `sc55_waverom2.bin` `sc55_waverom3.bin` の 5 本。
-- **MT-32 / CM-32L:** 対応するコントロール ROM と PCM ROM。
+- **SC-55 / SC-155 / SC-55mkII:** MPX68K 独自の SC-55 エンジンで対応しています（[SC55Native.md](SC55Native.md)）。`sc55_rom1.bin` `sc55_rom2.bin` `sc55_waverom1.bin`〜`sc55_waverom3.bin` のほか、SC-55 v1.21・SC-155・SC-55mkII の既知 ROM セットは SHA-256 で判別するためファイル名は問いません。
+- **MT-32 / CM-32L:** 対応するコントロール ROM と PCM ROM（Munt `libmt32emu`）。
 
-MT-32 の ROM は内容で判別するので、ファイル名は問いません。MIDI メニューで「外部 MIDI」「内蔵 SC-55」「内蔵 MT-32」を切り替えます。これらの ROM も含まれていません。
+既知の SC-55 系および MT-32 の ROM は内容で判別するので、ファイル名は問いません。MIDI メニューで「外部 MIDI」「内蔵 SC-55」「内蔵 MT-32」を切り替えます。これらの ROM も含まれていません。
 
 ### メインメモリ
 
@@ -118,13 +118,14 @@ iPhone Duo シミュレータを使うには、iOS 27.1 のシミュレータラ
 
 ```bash
 make -C tests/core
+make -C tests/core musashi
 make -C tests/mt32
 make -C tests/sc55
 ```
 
 `swiftc` があれば `make -C tests/core` で XEiJ 統合 ROM も合成データで検証します。単独で実行するには `sh tests/xeijrom/run-host-tests.sh` を使います。
 
-`tests/mt32` と `tests/sc55` には実 ROM で確かめる `rom` ターゲットもあります（例: `make -C tests/mt32 rom ROM_DIR=...`）。
+実 ROM での検証用に、`tests/mt32` には `rom` ターゲット（例: `make -C tests/mt32 rom ROM_DIR=...`）、`tests/sc55` には `native` ターゲット（例: `make -C tests/sc55 native ROM_DIR=...`）があります。
 
 コアテストの一部（`test_scc_rs232c`）は loopback TCP で待ち受けます。待ち受けソケットを禁止するサンドボックス環境では、その部分だけが落ちて他は通ります。これはコアの退行ではなく環境の制限として扱ってください。GitHub Actions（`.github/workflows/build.yml`）では、このホスト側テスト、生成済み iOS プロジェクトの鮮度確認、iOS アプリのビルド（ランナーに iOS 27.1 以降の SDK がある場合。ないときは警告を出してビルドだけ飛ばす）を実行します。macOS 版は別リポで開発しているため、ここではビルドしません。
 
@@ -133,12 +134,28 @@ make -C tests/sc55
 - `MPX68K iOS.xcodeproj` — iPhone / iPad アプリのプロジェクト。
 - `X68000 iOS/` — iOS アプリのライフサイクル、画面配置、タッチ操作、ディスク一覧、iPhone Duo の姿勢別パネル（`DuoPanels.swift`）、サウンドモニター（`SoundMonitorView.swift`）。
 - `X68000 Shared/` — 共有の Swift 部分とエミュレータのコード。
-- `X68000 Shared/px68k/` — X68000 ハードウェアのエミュレーションコア。
-- `c68k/` — M68000 CPU コア。
+- `X68000 Shared/px68k/` — X68000 ハードウェアのエミュレーションコアと Musashi MC68000 CPU コア（`m68000/musashi/`）。
+- `X68000 Shared/SC55Native/` — MPX68K 独自の SC-55 / SC-155 / SC-55mkII 音源エンジン。
+- `X68000 Shared/MT32/` — Munt `libmt32emu` による内蔵 MT-32 / CM-32L 音源。
+- `c68k/` — ホスト側テストの比較用 M68000 CPU コア（アプリには含まれません）。
 - `tests/` — エミュレータコアと内蔵 MIDI 音源のホスト側テスト。
 - `tools/` — プロジェクト生成スクリプトと確認用ディスクのソース（CPU 速度、CRT モード、CYBER STICK など）。
 - `docs/` — iOS 移植の設計メモ（[IOS_PORT_PLAN.md](docs/IOS_PORT_PLAN.md)）と開発の引き継ぎメモ（[IOS_HANDOFF.md](docs/IOS_HANDOFF.md)）。
 
 ## クレジットとライセンス
 
-MPX68K は px68k エミュレータをもとにし、ほかの上流のコンポーネントも含んでいます。クレジットは [ATTRIBUTION.md](ATTRIBUTION.md)、ライセンスは [LICENSE](LICENSE) と [LICENSES](LICENSES/) を参照してください。
+MPX68K は px68k エミュレータをもとにし、ほかの上流のコンポーネントも含んでいます。ライセンスの概要は [LICENSE](LICENSE)、上流プロジェクトのクレジットの詳細は [ATTRIBUTION.md](ATTRIBUTION.md) を参照してください。
+
+### サードパーティについて
+
+- **px68k**（hissorii/px68k）— 上流のエミュレータコア。Kenjo 氏の WinX68k（けろぴー）から派生しています。WinX68k の条件は `LICENSES/kero_src.txt` です。
+- **[Musashi](https://github.com/kstenerud/Musashi)** — Karl Stenerud 氏の MC68000 CPU コア。MIT ライセンス。MPX68K 用に改変しています。John R. Hauser 氏の **SoftFloat** 2b を含みます。告知とライセンス本文は `LICENSES/THIRD_PARTY_NOTICES.txt` です。
+- **C68K**（Stephane Dallongeville 氏）— MC68000 CPU エミュレータ。GPL-2.0-or-later（`LICENSES/GPL-2.0.txt` を参照）。ホスト側テストの比較用で、アプリには含まれません。
+- **fmgen** — FM/PSG 音源の実装。Copyright (C) cisc 1998, 2003. px68k / MPX68K 用に改変しています。[原文の利用条件（EUC-JP）](X68000%20Shared/px68k/fmgen/readme.txt)と[改変内容](X68000%20Shared/px68k/fmgen/MODIFICATIONS.md)を参照してください。
+- **[Munt libmt32emu](https://github.com/munt/munt)** — 内蔵 MT-32 / CM-32L 音源。LGPL-2.1-or-later（`X68000 Shared/MT32/COPYING.LESSER.txt` を参照）。
+- **d68k**、**BSD のホスト／ファイル入出力コード**、**AnalogJoystick**、**SHA-1（Micael Hildenborg 氏）** — 告知とライセンス本文は `LICENSES/THIRD_PARTY_NOTICES.txt` です。
+
+This product includes software developed by NONAKA Kimihiro.
+This product includes software developed by TooLs GmbH.
+
+*SHARP X68000 は SHARP CORPORATION の商標です。本プロジェクトは SHARP CORPORATION とは関係ありません。*

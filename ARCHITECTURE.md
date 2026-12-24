@@ -27,7 +27,7 @@ graph TB
     end
     
     subgraph "CPU Emulator"
-        C68K[C68K Library<br/>M68000 CPU Core]
+        Musashi[Musashi Core<br/>MC68000 CPU Core]
     end
     
     subgraph "Apple Frameworks"
@@ -57,12 +57,12 @@ graph TB
     PX68K --> FMGen
     PX68K --> X68KHW
     
-    M68K --> C68K
+    M68K --> Musashi
     
     style macOS fill:#e8f5e8
     style GameScene fill:#fff3e0
     style PX68K fill:#fce4ec
-    style C68K fill:#f3e5f5
+    style Musashi fill:#f3e5f5
 ```
 
 ## Platform Architecture
@@ -99,14 +99,14 @@ sequenceDiagram
     participant Swift_UI
     participant GameScene
     participant PX68K_Core
-    participant C68K_CPU
+    participant Musashi_CPU
     participant Audio_System
     
     User->>Swift_UI: Input (Keyboard/Mouse/Gamepad)
     Swift_UI->>GameScene: Process Input
     GameScene->>PX68K_Core: Emulation Step
-    PX68K_Core->>C68K_CPU: Execute CPU Instructions
-    C68K_CPU-->>PX68K_Core: CPU State Update
+    PX68K_Core->>Musashi_CPU: Execute CPU Instructions
+    Musashi_CPU-->>PX68K_Core: CPU State Update
     PX68K_Core->>Audio_System: Generate Audio
     Audio_System-->>Swift_UI: Audio Output
     PX68K_Core-->>GameScene: Screen Update
@@ -260,34 +260,27 @@ graph TD
         SwiftCode[Swift Source Code]
         CCode[C Source Code]
         CPPCode[C++ Source Code]
-        C68KSource[C68K Source Code]
+        MusashiSource[Musashi Source Code]
     end
     
     subgraph "Build Process"
-        C68KBuild[C68K Static Library Build]
         MainBuild[Main Project Build]
         BridgingHeaders[Bridging Headers]
     end
     
     subgraph "Output"
-        C68KLib[libc68k.a]
-        macOSApp[macOS App Bundle]
+        iOSApp[iOS App Bundle]
     end
-    
-    C68KSource --> C68KBuild
-    C68KBuild --> C68KLib
     
     SwiftCode --> MainBuild
     CCode --> MainBuild
     CPPCode --> MainBuild
-    C68KLib --> MainBuild
+    MusashiSource --> MainBuild
     BridgingHeaders --> MainBuild
     
-    MainBuild --> macOSApp
+    MainBuild --> iOSApp
     
-    style C68KBuild fill:#f3e5f5
     style MainBuild fill:#fff3e0
-    style C68KLib fill:#e1f5fe
 ```
 
 ## Key Design Patterns
@@ -308,7 +301,7 @@ graph TD
 - **Input Bridge**: Unified input system across different input methods
 
 ### 4. Emulation Core Isolation
-- **Static Library**: C68K CPU emulator as independent static library
+- **CPU Core**: Musashi MC68000 emulator compiled directly into the app target (`HAVE_MUSASHI`); C68K stays only as a test reference core
 - **C/C++ Core**: px68k emulation engine in separate language layer
 - **Minimal Dependencies**: Clean separation between emulation and UI layers
 
@@ -360,26 +353,27 @@ another SpriteKit frame. External MIDI retains the existing frame-flushed delay 
 Changing destinations clears delayed messages and parser state. The fallback frame
 timer also flushes external delayed events.
 
-`SC55Synthesizer` owns a single Nuked SC-55 instance on a serial worker queue. It
-reads bounded ROM files under security-scoped folder access, then passes their
+`SC55Synthesizer` owns a single native SC-55 instance (`X68000 Shared/SC55Native/`)
+on a serial worker queue. It reads bounded ROM files (recognizing SC-55 v1.21,
+SC-155, and SC-55mkII sets by SHA-256 or standard filenames), then passes their
 contents through `SC55Bridge.h`. The core performs no host filesystem access.
-The headless adapter retains MCU/timer/PCM emulation, wave-ROM unscrambling and
-LCD interrupt timing while replacing SDL, MIDI device input and the standalone
-main loop. It currently selects only the original SC-55 model.
+It parses the control ROM tables, unscrambles the wave ROM banks, and synthesizes
+directly at the chip rate without running the original MCU firmware (see `SC55Native.md`).
+It also publishes a thread-safe front-panel snapshot (`X68Native_GetPanelState`) for
+the iPhone Duo drive-bay LCD view.
 
-Audio is rendered at the upstream mk1 rate of 64 kHz into three reusable 512-frame
-buffers (24 ms total, formerly 48 ms). The audio worker checks MIDI deadlines every
-8 ms of generated audio; it preserves byte order under UART backpressure and delay
-changes. Arrival deadlines are captured before dispatch, so queue contention does
-not extend the requested delay. The emulation core still supplies MIDI in frame batches.
-AVAudioPlayerNode/AVAudioEngine performs hardware-rate conversion. Generation tokens
-invalidate completions after stop/reset/reconfiguration. Firmware is advanced silently
-for four emulated seconds (validated with SC-55 v1.21) before playback. MIDI queues and per-render
-instruction work are bounded; failures stop the internal module and surface an alert.
-FM/ADPCM playback and the recording tap are independent of this engine.
+Audio is rendered at 64 kHz into three reusable 512-frame buffers (24 ms total).
+The audio worker checks MIDI deadlines every 8 ms of generated audio; it preserves
+byte order under backpressure and delay changes. Arrival deadlines are captured
+before dispatch, so queue contention does not extend the requested delay. The
+emulation core still supplies MIDI in frame batches. AVAudioPlayerNode/AVAudioEngine
+performs hardware-rate conversion. Generation tokens invalidate completions after
+stop/reset/reconfiguration. MIDI queues are bounded; failures stop the internal
+module and surface an alert. FM/ADPCM playback and the recording tap are independent
+of this engine.
 
-Run `make -C tests/sc55` for synthetic-firmware sanitizer checks (no proprietary ROMs).
-Actual boot, GS SysEx behavior, musical timing and audible fidelity require user ROMs.
+Run `make -C tests/sc55` for synthetic-ROM unit tests (no proprietary ROMs), and
+`make -C tests/sc55 native ROM_DIR=...` with user ROMs.
 
 Non-sandboxed development builds can store an ordinary folder bookmark if creation
 of a security-scoped bookmark is unavailable. The saved bookmark kind determines

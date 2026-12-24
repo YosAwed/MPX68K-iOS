@@ -6,7 +6,7 @@ A Sharp X68000 emulator for **iPhone and iPad**. MPX68K combines the px68k emula
 
 ## Features
 
-- X68000 emulation powered by the px68k core and the C68K M68000 CPU core.
+- X68000 emulation powered by the px68k core and the Musashi MC68000 CPU core.
 - Floppy disk support for `.dim`, `.xdf`, `.2hd`, `.d88`, and `.hdm` images, with two floppy drives.
 - Hard disk image support for `.hdf` and `.hds`.
 - A disk library for images in the app’s Documents folder, plus import from the Files app or another file provider.
@@ -65,10 +65,10 @@ ROM files are copyrighted. Obtain and use them only from sources you are authori
 
 To use an internal sound module, provide its ROM files in the same `MPX68K` folder and restart the app:
 
-- **SC-55:** the five-file set `sc55_rom1.bin`, `sc55_rom2.bin`, `sc55_waverom1.bin`, `sc55_waverom2.bin`, and `sc55_waverom3.bin`.
-- **MT-32 / CM-32L:** the matching control ROM and PCM ROM.
+- **SC-55 / SC-155 / SC-55mkII:** supported by MPX68K’s native SC-55 engine (see [SC55Native.md](SC55Native.md)). Standard `sc55_rom1.bin` / `sc55_rom2.bin` / `sc55_waverom1.bin`–`sc55_waverom3.bin` names work, and known SC-55 v1.21, SC-155, and SC-55mkII dumps are also recognized by SHA-256 regardless of file name.
+- **MT-32 / CM-32L:** the matching control ROM and PCM ROM (powered by Munt `libmt32emu`).
 
-MT-32 ROMs are recognized by their contents, so the file names do not matter. The MIDI menu lets you choose External MIDI, Internal SC-55, or Internal MT-32. These ROM files are not included.
+Known SC-55 and MT-32 ROM sets are recognized by their contents, so the file names do not matter. The MIDI menu lets you choose External MIDI, Internal SC-55, or Internal MT-32. These ROM files are not included.
 
 ### Main memory
 
@@ -116,13 +116,14 @@ The host-side emulator core tests can be run without Xcode or ROM files:
 
 ```bash
 make -C tests/core
+make -C tests/core musashi
 make -C tests/mt32
 make -C tests/sc55
 ```
 
 When `swiftc` is available, `make -C tests/core` also runs the synthetic XEiJ image checks. To run them alone, use `sh tests/xeijrom/run-host-tests.sh`.
 
-`tests/mt32` and `tests/sc55` also have a `rom` target for checks with real ROM files (for example `make -C tests/mt32 rom ROM_DIR=...`).
+`tests/mt32` has a `rom` target (`make -C tests/mt32 rom ROM_DIR=...`) and `tests/sc55` has a `native` target (`make -C tests/sc55 native ROM_DIR=...`) for checks with real ROM files.
 
 One group of core tests (`test_scc_rs232c`) listens on loopback TCP. In sandboxed environments that forbid listening sockets those cases fail while the rest passes; treat that as an environment limit, not a core regression. GitHub Actions (`.github/workflows/build.yml`) runs these host tests, verifies the generated iOS project is up to date, and builds the iOS app when the runner has an iOS 27.1+ SDK (otherwise it skips the build with a warning); the macOS target is developed in its own repository and is not built here.
 
@@ -131,12 +132,28 @@ One group of core tests (`test_scc_rs232c`) listens on loopback TCP. In sandboxe
 - `MPX68K iOS.xcodeproj` — iPhone and iPad app project.
 - `X68000 iOS/` — iOS app lifecycle, screen layout, touch controls, disk library, iPhone Duo posture panels (`DuoPanels.swift`), and the sound monitor (`SoundMonitorView.swift`).
 - `X68000 Shared/` — shared Swift interface and emulator code.
-- `X68000 Shared/px68k/` — X68000 hardware emulation core.
-- `c68k/` — M68000 CPU core.
+- `X68000 Shared/px68k/` — X68000 hardware emulation core and the Musashi MC68000 CPU core (`m68000/musashi/`).
+- `X68000 Shared/SC55Native/` — MPX68K’s native SC-55 / SC-155 / SC-55mkII sound engine.
+- `X68000 Shared/MT32/` — Munt `libmt32emu` internal MT-32 / CM-32L sound module.
+- `c68k/` — reference M68000 CPU core used only by host tests (not compiled or linked into the app).
 - `tests/` — host-side tests for the emulator core and the internal MIDI modules.
 - `tools/` — project generator and test-disk sources (CPU speed, CRT modes, CYBER STICK, and more).
 - `docs/` — iOS port design notes ([IOS_PORT_PLAN.md](docs/IOS_PORT_PLAN.md)) and development handoff ([IOS_HANDOFF.md](docs/IOS_HANDOFF.md)).
 
 ## Credits and licenses
 
-MPX68K is based on the px68k emulator and incorporates other upstream components. See [ATTRIBUTION.md](ATTRIBUTION.md) for credits and [LICENSE](LICENSE) and [LICENSES](LICENSES/) for license information.
+MPX68K is based on the px68k emulator and incorporates other upstream components. See [LICENSE](LICENSE) for the license summary and [ATTRIBUTION.md](ATTRIBUTION.md) for full upstream attribution.
+
+### Third-Party Notices
+
+- **px68k** (hissorii/px68k) — upstream emulator core, derived from WinX68k by Kenjo (けろぴー). WinX68k terms: `LICENSES/kero_src.txt`.
+- **[Musashi](https://github.com/kstenerud/Musashi)** — MC68000 CPU core by Karl Stenerud, MIT, modified for MPX68K. It includes **SoftFloat** 2b by John R. Hauser. Notices and license texts are in `LICENSES/THIRD_PARTY_NOTICES.txt`.
+- **C68K** by Stephane Dallongeville — MC68000 CPU emulator, GPL-2.0-or-later (see `LICENSES/GPL-2.0.txt`). Used only as a reference core in the host tests; not included in the app.
+- **fmgen** — FM/PSG sound implementation. Copyright (C) cisc 1998, 2003. Modified for px68k / MPX68K; see the [original terms (Japanese, EUC-JP)](X68000%20Shared/px68k/fmgen/readme.txt) and the [list of changes](X68000%20Shared/px68k/fmgen/MODIFICATIONS.md).
+- **[Munt libmt32emu](https://github.com/munt/munt)** — internal MT-32 / CM-32L sound module, LGPL-2.1-or-later (see `X68000 Shared/MT32/COPYING.LESSER.txt`).
+- **d68k**, **BSD host and file I/O code**, **AnalogJoystick**, and **SHA-1 (Micael Hildenborg)** — notices and license texts are in `LICENSES/THIRD_PARTY_NOTICES.txt`.
+
+This product includes software developed by NONAKA Kimihiro.
+This product includes software developed by TooLs GmbH.
+
+*SHARP X68000 is a trademark of SHARP CORPORATION. This project is not affiliated with SHARP CORPORATION.*

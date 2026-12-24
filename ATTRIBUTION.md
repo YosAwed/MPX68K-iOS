@@ -3,20 +3,57 @@
 MPX68K builds on the work of many authors. This file records the
 provenance of the third-party code vendored in this repository.
 
-## px68k
+## px68k / WinX68k (Keropi)
 
 - **Location**: `X68000 Shared/px68k/` (hardware emulation: FDC, SASI/SCSI,
   CRTC, ADPCM, MFP, etc.)
 - **Upstream**: <https://github.com/hissorii/px68k>
-- **Author**: hissorii
+- **Author**: hissorii, based on WinX68k by Kenjo (けろぴー)
 - **Lineage**: px68k is a portable port of **WinX68k (WinX68k高速版 /
   "Keropi")** by Kenjo (けろぴー). The Japanese comments throughout the
   hardware emulation sources originate from WinX68k.
+- **License**: WinX68k source terms as published by Kenjo. The unmodified
+  document is `LICENSES/kero_src.txt` (Shift-JIS), copied from px68k's
+  `doc/kero_src.txt`. The same file is also at
+  `X68000 Shared/px68k/doc/kero_src.txt`.
+- **Notes**: The WinX68k MPU core and `WINDRV.C` are listed in that
+  document as requiring separate permission; neither is included in
+  MPX68K.
+
+## Musashi — MC68000 CPU core
+
+- **Location**: `X68000 Shared/px68k/m68000/musashi/`; the interface to the
+  emulator is `X68000 Shared/px68k/m68000/musashi_adapter.c`
+- **Upstream**: <https://github.com/kstenerud/Musashi>
+- **Revision**: `313ebf1bd9f4d0d93341eb5ce21fd8a119e9dbdd`
+- **Author**: Copyright Karl Stenerud. FPU code by R. Belmont.
+- **License**: MIT. The text is in the source headers and `readme.txt`, and
+  is reproduced in `LICENSES/THIRD_PARTY_NOTICES.txt`.
+- **Not included**: upstream's `m68kmmu.h` (PMMU emulation). It carries a
+  separate MAME Team copyright without license terms, and an MC68000 has no
+  PMMU.
+- **Modifications**: `m68k_in.c`, `m68kconf.h`, `m68kcpu.c` and `m68kcpu.h`
+  are changed from that revision. `mpx68000_fault.h` and `mpx68000_ops.h` are
+  MPX68K's additions. `m68kops.c` and `m68kops.h` are generated from
+  `m68k_in.c`. See `MPX68K.md` in the same directory.
+
+## SoftFloat — floating-point routines used by Musashi
+
+- **Location**: `X68000 Shared/px68k/m68000/musashi/softfloat/`
+- **Author**: John R. Hauser, Release 2b
+- **Provenance**: A derivative repackaged by MAME and distributed with
+  Musashi. The files are identical to those in the Musashi revision above.
+- **License**: SoftFloat 2b terms, reproduced in
+  `LICENSES/THIRD_PARTY_NOTICES.txt`. They restrict use to those who take
+  responsibility for losses and indemnify John Hauser and the International
+  Computer Science Institute.
 
 ## C68K — M68000 CPU emulator
 
-- **Location**: `X68000 Shared/px68k/m68000/c68k/` (built as a static
-  library via `c68k/c68k.xcodeproj`)
+- **Location**: `X68000 Shared/px68k/m68000/c68k/` (also built as a
+  static library via `c68k/c68k.xcodeproj`)
+- **Use**: Reference core for the host tests. The application does not
+  compile or link it; Musashi replaced it.
 - **Author**: Copyright 2003–2004 Stephane Dallongeville
 - **License**: GNU General Public License, version 2 or later. The license
   notice in the source files states the files are part of **Yabause**, the
@@ -30,54 +67,85 @@ provenance of the third-party code vendored in this repository.
 - **License**: Freeware. The license header states the code "may be freely
   used as long as this copyright notice remains unaltered in the source code
   and any binary files containing this code in compiled form."
+- **Notice**: The same text is reproduced in `LICENSES/THIRD_PARTY_NOTICES.txt`.
 
 ## fmgen — FM Sound Generator
 
 - **Location**: `X68000 Shared/px68k/fmgen/`
 - **Author**: Copyright (C) cisc 1998, 2003
+- **License**: cisc's distribution terms. The unmodified text is
+  `X68000 Shared/px68k/fmgen/readme.txt` (EUC-JP), copied from px68k's
+  `fmgen/readme.txt`. Do not edit that file.
+- **Modifications**: Listed in `X68000 Shared/px68k/fmgen/MODIFICATIONS.md`.
 - **Notes**: FM synthesis core used for OPM (YM2151) emulation. The source
   headers credit Tatsuyuki Satoh (fm.c for M.A.M.E.), Hiromitsu Shioya
-  (ADPCM-A), DMP-SOFT (OPNB), and KAJA (test program). fmgen is distributed
-  under cisc's terms as stated in the upstream distribution.
+  (ADPCM-A), DMP-SOFT (OPNB), and KAJA (test program).
+- **Terms in short**: state the origin (author and copyright), distribute
+  only as free software, state any changes to the source, and ship the readme
+  unmodified with the source. Building it into commercial software, shareware
+  included, needs cisc's prior consent.
 
 ## win32api compatibility layer / dosio
 
 - **Location**: `X68000 Shared/px68k/win32api/`
 - **Author**: Copyright (c) 2003 NONAKA Kimihiro (file I/O layer originating
-  from NP2/xkeropi)
-- **License**: BSD-style license with advertising clause, as stated in the
-  source file headers (e.g. `win32api/dosio.h`).
+  from NP2/xkeropi). `peace.c` is Copyright 2000 Masaru OKI. `dosio.c` also
+  contains MS-DOS conversion code from Wolfgang Solfrank / TooLs GmbH
+  (1995, 1997) and Paul Popelka (1992).
+- **License**: BSD-style licenses, including advertising clauses for
+  NONAKA Kimihiro and TooLs GmbH. Full texts are in
+  `LICENSES/THIRD_PARTY_NOTICES.txt`.
+- **Advertising**: Materials that mention features or use of this software
+  must display "This product includes software developed by NONAKA Kimihiro."
+  and "This product includes software developed by TooLs GmbH."
+
+## px68k host files
+
+- **Location**: `X68000 Shared/px68k/x11/keyboard.c`, `mouse.c`,
+  `windraw.c`, `dswin.c`, `prop.c`
+- **Author**: NONAKA Kimihiro (2003, 2008)
+- **License**: 2-clause BSD. Full texts are in
+  `LICENSES/THIRD_PARTY_NOTICES.txt`.
+
+## AnalogJoystick
+
+- **Location**: `X68000 Shared/TAAnalogJoyStick.swift`
+- **Upstream**: <https://github.com/MitrofD/AnalogJoystick>
+- **Author**: Dmitriy Mitrophanskiy
+- **License**: MIT. Full text is in `LICENSES/THIRD_PARTY_NOTICES.txt`.
 
 ## MPX68K application layer
 
-- **Location**: `X68000 Shared/*.swift`, `X68000 macOS/`
-- **Authors**: GOROman (original iOS port of px68k), YosAwed (macOS port
+- **Location**: `X68000 Shared/*.swift`, `X68000 iOS/`, `X68000 macOS/`
+- **Authors**: GOROman (original iOS port of px68k), YosAwed (macOS/iOS port
   and ongoing development), and contributors.
 - **Upstream**: <https://github.com/YosAwed/MPX68K>
 
-## Nuked SC-55 — internal MIDI sound module
+## Internal SC-55 sound module
 
-- **Location**: `X68000 Shared/SC55/core/`
-- **Upstream**: https://github.com/nukeykt/Nuked-SC55
-- **Revision**: `9c98ab97b8d7b1af841845bbd65c4d2371f33ad0`
-- **Author**: Copyright (C) 2021, 2024 nukeykt and upstream contributors.
-- **License**: GPL-2.0-or-later, as stated by this pinned revision;
-  full text in `X68000 Shared/SC55/LICENSE`.
-- Local changes include the headless host API, SDL removal, bounded MIDI and
-  rendering, complete reset support, LCD state, DC filtering and the 2026-12-13
-  interrupt, timer and PCM optimizations. See the component README for details.
-- No Roland firmware, wave ROMs, artwork or standalone front-panel assets are included.
+- **Location**: `X68000 Shared/SC55Native/`, `X68000 Shared/SC55/`
+- **Authors**: MPX68K's own code. It replaced Nuked SC-55, which earlier
+  versions included; none of that code remains.
+- **Acknowledgements**: The order of the address lines of the wave ROMs was
+  discovered by NewRisingSun and, with that of the data lines, published in
+  <https://github.com/Kitrinx/SC55_Soundfont> by Kitrinx and NewRisingSun. The
+  layout of the control and CPU ROMs is described by the EmuSC project
+  (<https://github.com/skjelten/emusc>). Nuked SC-55 by nukeykt and
+  contributors (<https://github.com/nukeykt/Nuked-SC55>) served as the
+  reference for listening tests and measurements.
+- No Roland firmware, wave ROMs or artwork are included.
 
 ## Munt libmt32emu — internal MT-32 sound module
 
 - **Location**: `X68000 Shared/MT32/mt32emu/`
-- **Upstream**: https://github.com/munt/munt (`mt32emu/`)
+- **Upstream**: <https://github.com/munt/munt> (`mt32emu/`)
 - **Revision**: tag `libmt32emu_2_8_3` (`3b05ec276f9e605af86b0eaef7f5eda43477a31f`)
 - **Authors**: Copyright (C) 2003–2009 Dean Beeler, Jerome Fisher; 2011–2026 Dean
   Beeler, Jerome Fisher, Sergey V. Mikayev (see `X68000 Shared/MT32/AUTHORS.txt`).
+  `sha1/sha1.cpp` and `sha1/sha1.h` are Copyright (c) 2011 Micael Hildenborg
+  (3-clause BSD, reproduced in `LICENSES/THIRD_PARTY_NOTICES.txt`).
 - **License**: GNU Lesser General Public License, version 2.1 or later; full text in
-  `X68000 Shared/MT32/COPYING.LESSER.txt`. It is combined here with the GPL-2.0
-  application, which LGPL-2.1 permits.
+  `X68000 Shared/MT32/COPYING.LESSER.txt`.
 - The 2026-12-13 change to `LA32WaveGenerator.cpp` precomputes the integer
   exponential interpolation table. Only files needed by the C++ API are vendored.
   `config.h` is written by hand in place of the CMake-generated one.

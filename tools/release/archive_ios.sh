@@ -30,12 +30,16 @@ xcodebuild -project 'MPX68K iOS.xcodeproj' -scheme 'MPX68K iOS' \
 
 app="$archive/Products/Applications/MPX68K.app"
 codesign --verify --strict "$app"
-for resource in PrivacyInfo.xcprivacy ATTRIBUTION.md GPL-2.0.txt COPYING.LESSER.txt ThirdPartyNotices.txt; do
+for resource in PrivacyInfo.xcprivacy LICENSE ATTRIBUTION.md THIRD_PARTY_NOTICES.txt kero_src.txt readme.txt MODIFICATIONS.md COPYING.LESSER.txt; do
     if [ ! -s "$app/$resource" ]; then
         echo "error: missing archive resource: $resource" >&2
         exit 1
     fi
 done
+if [ -e "$app/GPL-2.0.txt" ]; then
+    echo "error: unexpected GPL-2.0.txt in archive" >&2
+    exit 1
+fi
 plutil -lint "$app/PrivacyInfo.xcprivacy"
 media=$(find "$app" \( -iname '*.rom' -o -iname '*.bin' -o -iname '*.dat' \
     -o -iname '*.dim' -o -iname '*.xdf' -o -iname '*.2hd' -o -iname '*.d88' \

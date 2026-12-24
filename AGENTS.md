@@ -4,7 +4,7 @@
 - `X68000 Shared/`: Cross‑platform Swift code (GameScene, FileSystem, X68Logger, X68Security, px68k core).
 - `X68000 macOS/`: macOS UI, app lifecycle, menus, entitlements.
 - `X68000 iOS/`: iOS / iPadOS / iPhone Duo app (this repository is the iOS port). Built from the generated `MPX68K iOS.xcodeproj` (scheme `MPX68K iOS`); read `docs/IOS_HANDOFF.md` and `docs/IOS_PORT_PLAN.md` first.
-- `c68k/`: Independent M68000 CPU emulator Xcode project (static library dependency).
+- `c68k/`: Reference M68000 CPU core kept only for host tests (the iOS app uses Musashi in `X68000 Shared/px68k/m68000/musashi/`).
 - `zsrc/`: Standalone C++ X68000Z emulator sources.
 - `build/`: Generated archives/packages; do not edit by hand. See `README.md` and `ARCHITECTURE.md` for deeper context.
 
@@ -13,7 +13,7 @@
 - Verify the toolchain first: `sh tools/check_ios_build_env.sh` (requires an iOS 27.1+ SDK; older SDKs build but silently drop the iPhone Duo code).
 - Open in Xcode: `open "MPX68K iOS.xcodeproj"` (scheme `MPX68K iOS`).
 - Debug build: `xcodebuild -project "MPX68K iOS.xcodeproj" -scheme "MPX68K iOS" -configuration Debug -destination 'generic/platform=iOS Simulator' build`.
-- Host-side core tests (no Xcode or ROMs needed): `make -C tests/core`, `make -C tests/mt32`, `make -C tests/sc55`.
+- Host-side core tests (no Xcode or ROMs needed): `make -C tests/core`, `make -C tests/core musashi`, `make -C tests/mt32`, `make -C tests/sc55`.
 - CI (`.github/workflows/build.yml`) runs the host tests, checks the generated project is fresh, and builds the iOS app when the runner has an iOS 27.1+ SDK (otherwise the build is skipped with a warning).
 
 ## Coding Style & Naming Conventions
