@@ -28,8 +28,16 @@ enum
 };
 
 #if defined(HAVE_MUSASHI)
+extern unsigned int m68000_fault_status;
 void m68000_bus_error(UINT32 addr, int write);
-int m68000_bus_error_pending(void);
+static inline int m68000_bus_error_pending(void)
+{
+#if defined(__GNUC__)
+	return (int)__builtin_expect(m68000_fault_status != 0, 0);
+#else
+	return m68000_fault_status != 0;
+#endif
+}
 int m68000_cycles_in_slice(void);
 #endif
 

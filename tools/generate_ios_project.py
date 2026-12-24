@@ -356,6 +356,7 @@ def project_settings(debug):
         settings.update({
             "DEBUG_INFORMATION_FORMAT": "dwarf-with-dsym",
             "ENABLE_NS_ASSERTIONS": "NO",
+            "LLVM_LTO": "YES_THIN",
             "SWIFT_COMPILATION_MODE": "wholemodule",
             "SWIFT_OPTIMIZATION_LEVEL": "-O",
             "VALIDATE_PRODUCT": "YES",

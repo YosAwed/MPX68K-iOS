@@ -312,6 +312,9 @@
 		87D8DBE9A50F2BFEDC3D9833 = {
 			isa = PBXBuildFile;
 			fileRef = FF3EEF7B775419D82AD6DF7E;
+			settings = {
+				COMPILER_FLAGS = "-O2";
+			};
 		};
 		885C7A6B633F18B69AEB8CBF = {
 			isa = PBXBuildFile;
@@ -351,6 +354,9 @@
 		97A8E4B9A7B46270BED675AE = {
 			isa = PBXBuildFile;
 			fileRef = 78C77D6172024721E9264F42;
+			settings = {
+				COMPILER_FLAGS = "-O2";
+			};
 		};
 		98025E03140DD9207DBE430F = {
 			isa = PBXBuildFile;
@@ -2426,6 +2432,7 @@
 				ENABLE_USER_SCRIPT_SANDBOXING = YES;
 				GCC_C_LANGUAGE_STANDARD = gnu11;
 				GCC_NO_COMMON_BLOCKS = YES;
+				LLVM_LTO = YES_THIN;
 				SDKROOT = iphoneos;
 				STRING_CATALOG_GENERATE_SYMBOLS = YES;
 				SWIFT_COMPILATION_MODE = wholemodule;
