@@ -257,8 +257,54 @@ void FASTCALL GVRAM_Write(DWORD adr, BYTE data)
 // -----------------------------------------------------------------------
 //   こっから後はライン単位での画面展開部
 // -----------------------------------------------------------------------
+// Fast clear substitutes graphics code zero on every displayed page.
+// R21 only selects what is erased in memory. Keep the page enable bits,
+// live palette, special-priority masks and text/sprite mixer in effect.
+// Generate a constant line once per opaque layer, without branching per pixel.
+static void Grp_DrawZeroLine(int opaque, WORD colour)
+{
+    if (opaque) {
+        WORD *dest = Grp_DoubleBuffer ? Grp_LineBuf_Draw : Grp_LineBuf;
+        for (DWORD i = 0; i < TextDotX; ++i)
+            dest[i] = colour;
+    }
+}
+
+// Code zero has no special area. The ordinary component uses palette[0]
+// in the 4-bit builders and is transparent in the 8- and 16-bit builders.
+static void Grp_DrawZeroSpecialLine(WORD ordinary)
+{
+    WORD *sp = Grp_DoubleBuffer ? Grp_LineBufSP_Draw : Grp_LineBufSP;
+    WORD *base = Grp_DoubleBuffer ? Grp_LineBufSP2_Draw : Grp_LineBufSP2;
+    for (DWORD i = 0; i < TextDotX; ++i) {
+        sp[i] = 0;
+        base[i] = ordinary;
+        Grp_LineBufSP_Tr[i] = 0;
+    }
+}
+
+// The transparent mix can still see the preceding buffered special line.
+// For code zero, a marked pixel contributes zero; an unmarked pixel uses
+// the bottom palette entry only on the opaque pass.
+static void Grp_DrawZeroTRLine(int opaque)
+{
+    const WORD *sp = Grp_DoubleBuffer ? Grp_LineBufSP_Active : Grp_LineBufSP;
+    WORD *dest = Grp_DoubleBuffer ? Grp_LineBuf_Draw : Grp_LineBuf;
+    for (DWORD i = 0; i < TextDotX; ++i) {
+        if (sp[i])
+            dest[i] = 0;
+        else if (opaque)
+            dest[i] = GrphPal[0];
+    }
+}
+
 LABEL void Grp_DrawLine16(void)
 {
+    if (CRTC_FastClr) {
+        Grp_DrawZeroLine(1, 0);
+        return;
+    }
+
 	WORD *srcp, *destp;
 	DWORD x, y;
 	DWORD i;
@@ -308,6 +354,11 @@ LABEL void Grp_DrawLine16(void)
 
 LABEL void FASTCALL Grp_DrawLine8(int page, int opaq)
 {
+    if (CRTC_FastClr) {
+        Grp_DrawZeroLine(opaq, GrphPal[0]);
+        return;
+    }
+
 	WORD *srcp, *destp;
 	DWORD x, x0;
 	DWORD y, y0;
@@ -394,6 +445,11 @@ LABEL void FASTCALL Grp_DrawLine8(int page, int opaq)
 				// Manhattan Requiem Opening 7.0→7.5MHz
 LABEL void FASTCALL Grp_DrawLine4(DWORD page, int opaq)
 {
+    if (CRTC_FastClr) {
+        Grp_DrawZeroLine(opaq, GrphPal[0]);
+        return;
+    }
+
 	WORD *srcp, *destp;	// XXX: ALIGN
 	DWORD x, y;
 	DWORD off;
@@ -498,6 +554,11 @@ LABEL void FASTCALL Grp_DrawLine4(DWORD page, int opaq)
 					// この画面モードは勘弁して下さい…
 void FASTCALL Grp_DrawLine4h(void)
 {
+    if (CRTC_FastClr) {
+        Grp_DrawZeroLine(1, GrphPal[0]);
+        return;
+    }
+
 	WORD *srcp, *destp;
 	DWORD x, y;
 	DWORD i;
@@ -537,12 +598,28 @@ void FASTCALL Grp_DrawLine4h(void)
 // -------------------------------------------------
 // --- 半透明／特殊Priのベースとなるページの描画 ---
 // -------------------------------------------------
+// 65536-colour palette lookup for palette code PH<<8|PL. The palette is
+// laid out in pairs (Inside X68000 P.216, as corrected by the errata):
+//   CLPL = [$E82000 + ((PL & $FE) << 1) + (PL & 1)]
+//   CHPH = [$E82002 + ((PH & $FE) << 1) + (PH & 1)]
+// Grp_DrawLine16() reads it the same way through Pal16Adr[].
+static WORD Grp_Pal16Color(WORD code)
+{
+	return (WORD)(Pal_Regs[Pal16Adr[code & 0xff]] |
+	              (Pal_Regs[Pal16Adr[code >> 8] + 2] << 8));
+}
+
 void FASTCALL Grp_DrawLine16SP(void)
 {
+    if (CRTC_FastClr) {
+        Grp_DrawZeroSpecialLine(0);
+        return;
+    }
+
 	DWORD x, y;
 	DWORD off;
 	DWORD i;
-	WORD v;
+	WORD p, sp, sp2;
 
 	y = GrphScrollY[0] + VLINE * CRTC_VramRowStepActive;
 	y = (y & 0x1ff) << 10;
@@ -552,24 +629,26 @@ void FASTCALL Grp_DrawLine16SP(void)
 	x = (x ^ 0x1ff) + 1;
 
 	for (i = 0; i < TextDotX; ++i) {
-		v = (Pal_Regs[GVRAM[off+1]*2] << 8) | Pal_Regs[GVRAM[off]*2+1];
-		if ((GVRAM[off] & 1) == 0) {
-		if (Grp_DoubleBuffer) {
-			Grp_LineBufSP_Draw[i] = 0;
-			Grp_LineBufSP2_Draw[i] = Pal16[v & 0xfffe];
+		p = (WORD)((GVRAM[off+1] << 8) | GVRAM[off]);
+		// Special priority with B/P (R2 bit10): an odd palette code marks the
+		// area, shown with the colour of the code made even. Ibit keeps the
+		// mark nonzero when that colour is black, as in Grp_DrawLine8SP, since
+		// the line merge skips zero. An even code is an ordinary pixel,
+		// transparent when it is 0.
+		if (p & 1) {
+			sp = Pal16[Grp_Pal16Color(p & 0xfffe)] | Ibit;
+			sp2 = 0;
 		} else {
-			Grp_LineBufSP[i] = 0;
-			Grp_LineBufSP2[i] = Pal16[v & 0xfffe];
+			sp = 0;
+			sp2 = p ? Pal16[Grp_Pal16Color(p)] : 0;
 		}
-	} else {
 		if (Grp_DoubleBuffer) {
-			Grp_LineBufSP_Draw[i] = Pal16[v & 0xfffe];
-			Grp_LineBufSP2_Draw[i] = 0;
+			Grp_LineBufSP_Draw[i] = sp;
+			Grp_LineBufSP2_Draw[i] = sp2;
 		} else {
-			Grp_LineBufSP[i] = Pal16[v & 0xfffe];
-			Grp_LineBufSP2[i] = 0;
+			Grp_LineBufSP[i] = sp;
+			Grp_LineBufSP2[i] = sp2;
 		}
-	}
 
 		off += 2;
 		if (--x == 0)
@@ -580,6 +659,11 @@ void FASTCALL Grp_DrawLine16SP(void)
 
 void FASTCALL Grp_DrawLine8SP(int page)
 {
+    if (CRTC_FastClr) {
+        Grp_DrawZeroSpecialLine(0);
+        return;
+    }
+
 	DWORD x, x0;
 	DWORD y, y0;
 	DWORD off, off0;
@@ -645,6 +729,11 @@ void FASTCALL Grp_DrawLine8SP(int page)
 
 void FASTCALL Grp_DrawLine4SP(DWORD page/*, int opaq*/)
 {
+    if (CRTC_FastClr) {
+        Grp_DrawZeroSpecialLine(GrphPal[0]);
+        return;
+    }
+
 	DWORD scrx, scry;
 	page &= 3;
 	switch(page)		// 美しくなさすぎる（笑）
@@ -739,6 +828,11 @@ void FASTCALL Grp_DrawLine4SP(DWORD page/*, int opaq*/)
 
 void FASTCALL Grp_DrawLine4hSP(void)
 {
+    if (CRTC_FastClr) {
+        Grp_DrawZeroSpecialLine(GrphPal[0]);
+        return;
+    }
+
 	WORD *srcp;
 	DWORD x, y;
 	DWORD i;
@@ -801,6 +895,12 @@ void FASTCALL Grp_DrawLine4hSP(void)
 LABEL void FASTCALL
 Grp_DrawLine8TR(int page, int opaq)
 {
+    if (CRTC_FastClr) {
+        if (opaq)
+            Grp_DrawZeroTRLine(1);
+        return;
+    }
+
 	if (opaq) {
 		DWORD x, y;
 		DWORD v, v0;
@@ -842,6 +942,11 @@ Grp_DrawLine8TR(int page, int opaq)
 LABEL void FASTCALL
 Grp_DrawLine4TR(DWORD page, int opaq)
 {
+    if (CRTC_FastClr) {
+        Grp_DrawZeroTRLine(opaq);
+        return;
+    }
+
 	DWORD x, y;
 	DWORD v, v0;
 	DWORD i;

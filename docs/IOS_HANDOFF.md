@@ -1,6 +1,6 @@
 # MPX68K for iOS — 開発引き継ぎメモ
 
-2026-12-17 に [内部 TestFlight](#内部-testflight) の準備手順を追記。配布候補は `master` をベースにする。ブランチ状況と Mac 移行用のメモは 2026-10-26 時点。
+[内部 TestFlight](#内部-testflight) と [外部 TestFlight 用の書き出し](IOS_EXTERNAL_TESTFLIGHT.md) を参照。配布候補は `master` をベースにする。ブランチ状況と Mac 移行用のメモは 2026-10-26 時点。
 
 詳細な経緯と設計は `docs/IOS_PORT_PLAN.md` を参照。このファイルは「新しい Mac で続きを始める」ための手順と現状のまとめ。
 
@@ -24,8 +24,7 @@ open "MPX68K iOS.xcodeproj"
   `xcodebuild -downloadPlatform iOS -buildVersion 27.1`（約 7.9 GB）で入れ、
   `xcrun simctl create "iPhone Duo" com.apple.CoreSimulator.SimDeviceType.iPhone-Duo com.apple.CoreSimulator.SimRuntime.iOS-27-1` で作る。
 - **スキーム**: `MPX68K iOS`（iOS）。macOS 版は `X68000.xcodeproj` の `X68000 macOS`（事前に `c68k mac` のビルドが必要）。
-- **ROM・ディスク**（リポジトリには絶対に入れない）: `IPLROM.DAT` / `CGROM.DAT` を用意する。git に入らないので、
-  Mac を移るときは手で持っていく（置き場所は 6 章）。アプリ初回起動時に「ROM ファイルが必要です」→ ピッカーで取り込める。
+- **ROM・ディスク** は初回に「配布サイトから IPL-ROM を取得…」で許諾条件を確認して保存し、「内蔵フォントで起動」を選べる。手元の ROM や起動ディスクはファイル選択で取り込む（置き場所は 6 章）。個人の ROM やディスクはリポジトリに追加しない。
   シミュレータに直接置く場合（アプリを一度インストールしてから）:
   ```bash
   C=$(xcrun simctl get_app_container <UDID> NANKIN.MPX68K-iOS data)
@@ -57,7 +56,7 @@ open "MPX68K iOS.xcodeproj"
 
 1. `ios/module-lcd` を `master` へマージ。続けて `ios/cyberstick-hinge` を Xcode でビルドし、`sim-media/cyberstick.xdf`
    （`tools/cyberstick-test` でビルド）を起動して、ヒンジの姿勢でスロットルが変わることを確かめてマージ。
-2. 初回アップロードの前に、下記の「内部 TestFlight」で Bundle ID と署名を確認する。
+2. アップロード前に署名と送信済みのビルド番号を確認する。
 3. 実機（iPhone Duo）でのみ確認できる項目:
    - ヒンジ連動の CRT 電源演出（閉じ 50° / 開き 70° のしきい値、速さ）
    - 姿勢変更のクロスフェード（シミュレータは開閉が段階的で確かめにくい）
@@ -67,7 +66,7 @@ open "MPX68K iOS.xcodeproj"
 
 ### 内部 TestFlight
 
-初回候補は `1.0 (2)`。Team `DQR9HH7KUY`、Bundle ID `NANKIN.MPX68K-iOS` は既存の設定を維持している。
+Team `DQR9HH7KUY`、Bundle ID `NANKIN.MPX68K-iOS` は既存の設定を維持している。
 Apple Developer 側は下記の配布署名でチームと App ID を確認した。App Store Connect には macOS 版（`NANKIN.X68000`）とは別のアプリ「MPX68K for iOS」（Apple ID 6848495903、SKU `awed-x68000-ios-v1`）として登録した。
 初回アップロード後は [Bundle ID を変更できない](https://developer.apple.com/help/app-store-connect/reference/app-information/app-and-compliance-information)。
 変更が必要なら `tools/generate_ios_project.py` の設定を更新し、プロジェクトを再生成する。
@@ -117,7 +116,7 @@ sh tools/release/archive_ios.sh 10
 
 送信の指示があるときだけ、Organizer の Distribute App で [TestFlight Internal Only](https://developer.apple.com/help/app-store-connect/test-a-beta-version/add-internal-testers/) を選ぶ。
 CLI の場合は `xcodebuild -exportArchive` の `-exportOptionsPlist` に `tools/release/TestFlightInternalOnly.plist` を指定すると **その場でアップロードされる**。
-この設定はビルド番号を維持し、シンボルを送信する。内部専用ビルドを外部テストやストア公開には転用できない。外部テスト用に送るときは、`testFlightInternalTestingOnly` を外した設定を使う。
+この設定はビルド番号を維持し、シンボルを送信する。内部専用ビルドを外部テストやストア公開には転用できない。外部用の IPA は [書き出し手順](IOS_EXTERNAL_TESTFLIGHT.md) に従って作成する。
 最初は自分だけの内部グループに手動で追加し、端末の重要なディスクイメージは事前にバックアップする。
 
 ### iPad 実機でのテスト
