@@ -2451,8 +2451,7 @@ class FileSystem {
         if FileManager.default.fileExists(atPath: destination.path) {
             throw SharpIPLROMDownload.Failure.alreadyInstalled
         }
-        try package.iplROM.write(to: destination, options: .atomic)
-        try? package.terms.data(using: .utf8)?.write(to: termsURL, options: .atomic)
+        try IPLROMStorage.install(package, rom: destination, terms: termsURL)
         FileSystem.clearFileSearchCache()
         infoLog("Installed the downloaded IPL-ROM 1.0 as \(destination.path)", category: .fileSystem)
     }
