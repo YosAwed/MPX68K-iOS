@@ -24,3 +24,6 @@ test_musashi_sprite
 test_musashi_singlestep
 *.dSYM/
 _test_image.d88
+test_fast_clear
+test_gvram_sp
+test_fast_clear_xdf

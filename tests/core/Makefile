@@ -13,7 +13,7 @@ CFLAGS += -Wall -g $(SAN) \
 
 # Test binaries are phony so edits to the (space-containing) core source
 # paths always trigger a rebuild; the builds are cheap.
-.PHONY: all run clean test_disk_d88 test_crtc_timing test_mfp_hsync test_scrbuf test_fdd_mount test_sram_scsi test_sram_memsize test_dc_block test_dswin_backlog test_adpcm test_sysport test_cyberstick test_scc_rs232c test_c68k_buserr test_c68k_illegal test_c68k_fetch test_sprite_decode test_c68k_ops test_c68k_singlestep singlestep
+.PHONY: all run clean test_disk_d88 test_crtc_timing test_mfp_hsync test_scrbuf test_fast_clear test_fast_clear_xdf test_gvram_sp test_fdd_mount test_sram_scsi test_sram_memsize test_dc_block test_dswin_backlog test_adpcm test_sysport test_cyberstick test_scc_rs232c test_c68k_buserr test_c68k_illegal test_c68k_fetch test_sprite_decode test_c68k_ops test_c68k_singlestep singlestep
 
 all: run
 
@@ -27,6 +27,23 @@ test_crtc_timing:
 
 test_mfp_hsync:
 	$(CC) $(CFLAGS) -o $@ test_mfp_hsync.c "$(PX68K)/x68k/mfp.c"
+
+test_gvram_sp:
+	$(CC) $(CFLAGS) -o $@ test_gvram_sp.c "$(PX68K)/x68k/gvram.c"
+
+FAST_CLEAR_SRC = fast_clear_fixture.c \
+		"$(PX68K)/x11/scrbuf.c" "$(PX68K)/x11/windraw.c" \
+		"$(PX68K)/x68k/crtc_timing.c" "$(PX68K)/x68k/crtc.c" \
+		"$(PX68K)/x68k/gvram.c" "$(PX68K)/x68k/tvram.c" \
+		"$(PX68K)/x68k/palette.c"
+
+test_fast_clear:
+	$(CC) $(CFLAGS) -o $@ test_fast_clear.c $(FAST_CLEAR_SRC) -lm
+
+# Optional. Takes a prebuilt image so normal test runs need no cross tools.
+test_fast_clear_xdf:
+	$(CC) $(CFLAGS) -DHAVE_MUSASHI -O1 -o $@ test_fast_clear_xdf.c stubs.c \
+		"$(PX68K)/x68k/disk_xdf.c" $(FAST_CLEAR_SRC) $(MUSASHI_SRC) -lm
 
 test_scrbuf:
 	$(CC) $(CFLAGS) -o $@ test_scrbuf.c \
@@ -97,11 +114,13 @@ test_c68k_singlestep:
 singlestep: test_c68k_singlestep
 	./test_c68k_singlestep "$(SST)"/*.json.gz
 
-run: test_disk_d88 test_crtc_timing test_mfp_hsync test_scrbuf test_fdd_mount test_sram_scsi test_sram_memsize test_dc_block test_dswin_backlog test_adpcm test_sysport test_cyberstick test_scc_rs232c test_c68k_buserr test_c68k_illegal test_c68k_fetch test_sprite_decode test_c68k_ops
+run: test_disk_d88 test_crtc_timing test_mfp_hsync test_scrbuf test_fast_clear test_gvram_sp test_fdd_mount test_sram_scsi test_sram_memsize test_dc_block test_dswin_backlog test_adpcm test_sysport test_cyberstick test_scc_rs232c test_c68k_buserr test_c68k_illegal test_c68k_fetch test_sprite_decode test_c68k_ops
 	./test_disk_d88
 	./test_crtc_timing
 	./test_mfp_hsync
 	./test_scrbuf
+	./test_fast_clear
+	./test_gvram_sp
 	./test_fdd_mount
 	./test_sram_scsi
 	./test_sram_memsize
@@ -120,7 +139,7 @@ run: test_disk_d88 test_crtc_timing test_mfp_hsync test_scrbuf test_fdd_mount te
 	else echo "Skipping XEiJ image tests (swiftc not found)"; fi
 
 clean:
-	rm -f test_disk_d88 test_crtc_timing test_mfp_hsync test_scrbuf test_fdd_mount test_sram_scsi test_sram_memsize test_dc_block test_dswin_backlog test_adpcm test_sysport test_cyberstick test_scc_rs232c test_c68k_buserr test_c68k_illegal test_c68k_fetch test_sprite_decode test_c68k_ops test_c68k_singlestep $(MUSASHI_TESTS) test_musashi_singlestep _test_image.d88
+	rm -f test_disk_d88 test_crtc_timing test_mfp_hsync test_scrbuf test_fast_clear test_fast_clear_xdf test_gvram_sp test_fdd_mount test_sram_scsi test_sram_memsize test_dc_block test_dswin_backlog test_adpcm test_sysport test_cyberstick test_scc_rs232c test_c68k_buserr test_c68k_illegal test_c68k_fetch test_sprite_decode test_c68k_ops test_c68k_singlestep $(MUSASHI_TESTS) test_musashi_singlestep _test_image.d88
 
 # The core the app runs, on the same fixtures as C68K. CI runs `musashi`.
 MUSASHI = $(PX68K)/m68000/musashi
