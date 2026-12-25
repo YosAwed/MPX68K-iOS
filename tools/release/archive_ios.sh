@@ -22,7 +22,7 @@ if [ -z "${DEVELOPER_DIR:-}" ] && [ -d /Applications/Xcode.app/Contents/Develope
 fi
 sh tools/check_ios_build_env.sh iphoneos
 plutil -lint 'X68000 iOS/PrivacyInfo.xcprivacy' 'X68000 iOS/Info.plist' \
-    tools/release/TestFlightInternalOnly.plist
+    tools/release/TestFlightInternalOnly.plist tools/release/TestFlightExternalExport.plist
 
 xcodebuild -project 'MPX68K iOS.xcodeproj' -scheme 'MPX68K iOS' \
     -configuration Release -destination 'generic/platform=iOS' \
