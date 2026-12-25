@@ -23,8 +23,23 @@ static void poke32(u32 adr, u32 v) { poke16(adr, v >> 16); poke16(adr + 2, v & 0
 static u32 peek16(u32 adr) { return (u32)(mem[adr ^ 1] << 8) | mem[(adr + 1) ^ 1]; }
 static u32 peek32(u32 adr) { return (peek16(adr) << 16) | peek16(adr + 2); }
 
+#ifdef HAVE_MUSASHI
+static int slice_probe_enabled = 0;
+static int slice_probe_first = -1;
+static int slice_probe_second = -1;
+#endif
+
 static u32 FASTCALL read_byte(const u32 adr)
 {
+#ifdef HAVE_MUSASHI
+    if (slice_probe_enabled) {
+        if (adr == 0x1000 && slice_probe_first < 0) {
+            slice_probe_first = m68000_cycles_in_slice();
+        } else if (adr == 0x1001 && slice_probe_second < 0) {
+            slice_probe_second = m68000_cycles_in_slice();
+        }
+    }
+#endif
     if (adr < sizeof(mem)) return mem[adr ^ 1];
     C68k_Bus_Error(&C68K, adr);        /* nothing there */
     return 0xff;
@@ -114,6 +129,27 @@ int main(void)
     C68k_Exec(&C68K, 200);
     CHECK(C68k_Get_DReg(&C68K, 0) == 1, "no fault: the program runs on");
     CHECK(C68k_Get_AReg(&C68K, 7) == 0x8000, "no fault: nothing was pushed");
+
+#ifdef HAVE_MUSASHI
+    /* ---- m68000_cycles_in_slice() reports progress inside a slice and 0 when idle ---- */
+    boot();
+    poke16(0x0400, 0x4e71);                                /* nop           */
+    poke16(0x0402, 0x4e71);                                /* nop           */
+    poke16(0x0404, 0x4a39); poke32(0x0406, 0x00001000);    /* tst.b $1000   */
+    poke16(0x040a, 0x4e71);                                /* nop           */
+    poke16(0x040c, 0x4e71);                                /* nop           */
+    poke16(0x040e, 0x4a39); poke32(0x0410, 0x00001001);    /* tst.b $1001   */
+    poke16(0x0414, 0x60fe);                                /* bra.s *       */
+    slice_probe_first = -1;
+    slice_probe_second = -1;
+    slice_probe_enabled = 1;
+    CHECK(m68000_cycles_in_slice() == 0, "slice cycles: 0 before execute");
+    C68k_Exec(&C68K, 200);
+    slice_probe_enabled = 0;
+    CHECK(m68000_cycles_in_slice() == 0, "slice cycles: 0 after execute");
+    CHECK(slice_probe_first > 0, "slice cycles: positive mid-slice");
+    CHECK(slice_probe_second > slice_probe_first, "slice cycles: advances across instructions");
+#endif
 
     if (failures) {
         printf("%d test(s) failed\n", failures);

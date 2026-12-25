@@ -978,7 +978,10 @@ private final class ModulePanelView: UIView {
         switch kind {
         case .sc55:
             var panel = X68NativePanelState()
-            guard X68Native_GetPanelState(&panel) else { return }
+            guard X68Native_GetPanelState(&panel) else {
+                (lcd as? SC55LCDView)?.state = SC55LCDView.State()
+                return
+            }
             let name = withUnsafePointer(to: &panel.instrumentName) {
                 $0.withMemoryRebound(to: CChar.self, capacity: 13) { String(cString: $0) }
             }

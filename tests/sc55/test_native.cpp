@@ -170,23 +170,58 @@ static void testLoad() {
     float l[16], r[16];
     assert(!X68Native_Render(l, r, 16));
     X68NativePanelState panel{};
+    assert(!X68Native_GetPanelState(nullptr));
     assert(!X68Native_GetPanelState(&panel));
     assert(!panel.active);
     X68Native_Unload();
     assert(!X68Native_GetPanelState(&panel));
+    assert(!panel.active);
 }
 
 static void testInstrumentName() {
     std::vector<uint8_t> rom(0x40000);
-    const char *label = "Piano 1     ";
+    // Mark bank map and drum kit map as empty (0xff), then populate test entries.
+    std::fill(rom.begin() + 0x30000, rom.begin() + 0x38080, uint8_t(0xff));
+    rom[0x30000 + 0] = 0x00;
+    rom[0x30000 + 1] = 0x00; // bank 0, program 0 -> instrument 0
+    const char *label = "Piano 1\x01\x7f   ";
     for (size_t i = 0; i < 12; ++i) rom[0x10000 + i] = static_cast<uint8_t>(label[i]);
     rom[0x10000 + 18] = 1;
     for (int i = 0; i < 16; ++i) rom[0x1bd00 + 12 + i] = 127;
+
+    // Drum kit 0 -> drum table index 0, kit 8 -> index 1.
+    rom[0x38000 + 0] = 0;
+    rom[0x38000 + 8] = 1;
+    const char *stdKit = "STANDARD    ";
+    const char *roomKit = "ROOM\x00       ";
+    for (size_t i = 0; i < 12; ++i) {
+        rom[0x38080 + 0 * 1164 + 1152 + i] = static_cast<uint8_t>(stdKit[i]);
+        rom[0x38080 + 1 * 1164 + 1152 + i] = static_cast<uint8_t>(roomKit[i]);
+    }
+
     ControlROM control;
     assert(control.load(rom.data(), rom.size()));
+
     char name[13]{};
+    // Printable ASCII stays intact; non-printable bytes sanitize to space.
     assert(control.instrumentName(0, 0, name));
     assert(std::string(name) == "Piano 1     ");
+    // Missing variation falls back to capital tone (bank 0).
+    assert(control.instrumentName(1, 0, name));
+    assert(std::string(name) == "Piano 1     ");
+    // Undefined program and out-of-range indices fail cleanly.
+    assert(!control.instrumentName(0, 1, name));
+    assert(!control.instrumentName(128, 0, name));
+
+    // Drum set names: direct hit, fallback to multiple of 8, and out-of-range.
+    assert(control.drumSetName(0, name));
+    assert(std::string(name) == "STANDARD    ");
+    assert(control.drumSetName(8, name));
+    assert(std::string(name) == "ROOM        ");
+    assert(control.drumSetName(9, name));
+    assert(std::string(name) == "ROOM        ");
+    assert(!control.drumSetName(64, name));
+    assert(!control.drumSetName(128, name));
 }
 
 int main() {

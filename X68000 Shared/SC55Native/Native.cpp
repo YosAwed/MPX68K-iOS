@@ -154,6 +154,7 @@ struct Synth {
     float reverbSend = 0, chorusSend = 0;
     std::array<float, 16> partPeak{};
     std::array<float, 16> partBar{};
+    size_t panelFrames = 0;
 
     unsigned random() {
         randomState = 1664525u * randomState + 1013904223u;
@@ -176,6 +177,7 @@ struct Synth {
         reverbSend = chorusSend = 0;
         partPeak.fill(0);
         partBar.fill(0);
+        panelFrames = 0;
         sequence = front = uint64_t(1) << 32;
         initialize(false);
     }
@@ -988,14 +990,28 @@ std::unique_ptr<Synth> synth;
 std::mutex panelMutex;
 X68NativePanelState panelSnapshot{};
 
-void publishPanel(Synth *s, bool clearBars) {
+void publishPanel(Synth *s, bool clearBars, size_t frames = 0) {
+    constexpr size_t panelPeriodFrames = 512; // 8 ms at 64 kHz
+    float decay = 0.65f;
+    if (s) {
+        if (clearBars) {
+            s->panelFrames = 0;
+        } else {
+            s->panelFrames += frames;
+            if (s->panelFrames < panelPeriodFrames) return;
+            decay = 0.65f * (float(s->panelFrames) / float(panelPeriodFrames));
+            s->panelFrames = 0;
+        }
+    }
     X68NativePanelState next{};
     if (s) {
         next.active = true;
         const unsigned part = 0;
         const auto &c = s->channels[part];
+        const bool isRhythm = c.edit.rhythm >= 1 && c.edit.rhythm <= 2;
+        const unsigned displayProgram = isRhythm ? s->kits[c.edit.rhythm - 1] : c.program;
         next.part = static_cast<uint8_t>(part);
-        next.program = static_cast<uint8_t>(c.program & 127);
+        next.program = static_cast<uint8_t>(displayProgram < 128 ? displayProgram : 0);
         next.bank = static_cast<uint8_t>(c.bank & 127);
         next.level = static_cast<uint8_t>(std::min(127u, c.state.volume));
         next.pan = static_cast<uint8_t>(std::max(0, std::min(127, c.state.pan)));
@@ -1003,8 +1019,8 @@ void publishPanel(Synth *s, bool clearBars) {
         next.chorus = static_cast<uint8_t>(std::min(127u, c.state.chorus));
         next.keyShift = static_cast<int8_t>(std::max(-24, std::min(24, c.edit.shift)));
         next.midiChannel = c.edit.rx < 16 ? static_cast<uint8_t>(c.edit.rx) : 16;
-        bool named = c.edit.rhythm
-            ? s->control.drumSetName(c.program, next.instrumentName)
+        bool named = isRhythm
+            ? s->control.drumSetName(displayProgram, next.instrumentName)
             : s->control.instrumentName(c.bank, c.program, next.instrumentName);
         if (!named) {
             std::memset(next.instrumentName, ' ', 12);
@@ -1023,7 +1039,7 @@ void publishPanel(Synth *s, bool clearBars) {
                     const float db = 20.f * std::log10(peak);
                     target = std::max(0.f, std::min(16.f, (db + 48.f) / 2.75f));
                 }
-                s->partBar[i] = std::max(target, s->partBar[i] - 0.65f);
+                s->partBar[i] = std::max(target, s->partBar[i] - decay);
                 next.partLevels[i] = static_cast<uint8_t>(std::max(0, std::min(16, int(std::lround(s->partBar[i])))));
             }
         }
@@ -1071,7 +1087,7 @@ bool X68Native_Render(float *left, float *right, size_t frames) {
         left[i] = sample.left;
         right[i] = sample.right;
     }
-    publishPanel(synth.get(), false);
+    publishPanel(synth.get(), false, frames);
     return true;
 }
 

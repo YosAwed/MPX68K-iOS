@@ -68,12 +68,14 @@ IOS_REFERENCE_ONLY = [
     f"{IOS_DIR}/Info.plist",
 ]
 
-# Musashi CPU core sources (shared with X68000.xcodeproj) get -O2 even in
-# Debug builds so the emulator runs smoothly in the simulator and on device.
+# Musashi CPU and memory core sources (shared with X68000.xcodeproj) get -O2
+# even in Debug builds so the emulator runs smoothly in the simulator and on device.
 OPTIMIZED_CORE_SOURCES = {
+    "X68000 Shared/px68k/m68000/musashi_adapter.c": "-O2",
     "X68000 Shared/px68k/m68000/musashi/m68kcpu.c": "-O2",
     "X68000 Shared/px68k/m68000/musashi/m68kops.c": "-O2",
     "X68000 Shared/px68k/m68000/musashi/softfloat/softfloat.c": "-O2",
+    "X68000 Shared/px68k/x68k/mem_wrap.c": "-O2",
 }
 
 FILE_TYPES = {

@@ -192,6 +192,7 @@ struct SC55HostChecks {
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: folder) }
+        precondition(!SC55Synthesizer.hasROMs(in: folder), "Empty folder must not report ROMs")
         do {
             _ = try SC55Synthesizer.readROMs(from: folder)
             assertionFailure("Missing ROM files must fail")
@@ -201,9 +202,11 @@ struct SC55HostChecks {
             data[0] = 1
             try data.write(to: folder.appendingPathComponent(name))
         }
+        precondition(SC55Synthesizer.hasROMs(in: folder), "Right-sized ROM set must be detected")
         let roms = try SC55Synthesizer.readROMs(from: folder)
         let waveURL = folder.appendingPathComponent("sc55_waverom3.bin")
         try Data([1]).write(to: waveURL)
+        precondition(!SC55Synthesizer.hasROMs(in: folder), "Truncated legacy ROM must not be detected")
         do {
             _ = try SC55Synthesizer.readROMs(from: folder)
             assertionFailure("Truncated ROM must fail")

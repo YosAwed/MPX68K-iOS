@@ -1949,7 +1949,13 @@ static inline void m68ki_exception_privilege_violation(void)
 
 extern jmp_buf m68ki_bus_error_jmp_buf;
 
+#if M68K_EMULATE_010 || M68K_EMULATE_020 || M68K_EMULATE_EC020 || M68K_EMULATE_040
 #define m68ki_check_bus_error_trap() setjmp(m68ki_bus_error_jmp_buf)
+#else
+/* MPX68K uses deferred 68000 device bus errors (m68000_bus_error), not
+ * Musashi's 68010-only m68k_pulse_bus_error(). Skip per-slice setjmp(). */
+#define m68ki_check_bus_error_trap() ((void)0)
+#endif
 
 /* Exception for bus error */
 static inline void m68ki_exception_bus_error(void)

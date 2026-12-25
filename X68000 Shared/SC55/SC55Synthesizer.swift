@@ -328,8 +328,11 @@ final class SC55Synthesizer {
 
     /// Returns whether `folder` contains a loadable SC-55 / SC-155 / SC-55mkII ROM set.
     static func hasROMs(in folder: URL) -> Bool {
-        if requiredROMs.allSatisfy({
-            FileManager.default.fileExists(atPath: folder.appendingPathComponent($0.0).path)
+        if requiredROMs.allSatisfy({ name, sizes in
+            let url = folder.appendingPathComponent(name)
+            guard let values = try? url.resourceValues(forKeys: [.isRegularFileKey, .fileSizeKey]),
+                  values.isRegularFile == true, let size = values.fileSize else { return false }
+            return sizes.contains(size)
         }) {
             return true
         }
