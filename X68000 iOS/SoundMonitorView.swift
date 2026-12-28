@@ -295,11 +295,12 @@ final class SoundMonitorView: UIView {
 
     /// Picks the MT-32 while MIDI goes to it, unless a tap chose otherwise.
     private func updateSource(now: CFTimeInterval) {
-        // Always asked, so that MIDI for another module doesn't count as new later.
-        let isMIDIActive = midiWatch.isActive(at: now)
         let couldShowMT32 = canShowMT32
         canShowMT32 = activeModuleProvider?() == .mt32
-        automaticSource = canShowMT32 && isMIDIActive ? .mt32 : .opm
+        // The watch doesn't know which module the MIDI went to: start it over when the
+        // MT-32 is selected, so that MIDI for another module doesn't count.
+        if canShowMT32 && !couldShowMT32 { midiWatch = MIDIActivityWatch() }
+        automaticSource = canShowMT32 && midiWatch.isActive(at: now) ? .mt32 : .opm
         if !canShowMT32 { pinnedSource = nil }
         if canShowMT32 != couldShowMT32 {
             accessibilityTraits = canShowMT32 ? .button : .none
