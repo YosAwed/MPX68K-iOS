@@ -160,8 +160,8 @@ iPhoneOS 27.0 SDK（arm64, `-DHAVE_C68K -DTARGET_IOS`）で `clang -fsyntax-only
 - iOS 27.1 以降は `UIArrangementViewController` の overlay 配置（primary＝操作パネル、secondary＝画面）。
   閉・全開では画面の上に操作パネルが重なり、半開きでは画面が上／前側、操作パネルが下／後側に分かれる。
   半開きかつマウスモードでは操作パネル側にトラックパッド面を表示。
-  SDK 27.0 でもビルドできるよう `#if canImport(UIKit.UIArrangementViewController)` で囲み、
-  27.1 未満の実行時は単純な重ね表示にフォールバック。
+  `#if canImport(UIKit.UIArrangementViewController)` で囲み、27.1 未満の実行時は単純な重ね表示にフォールバック。
+  SDK 27.0 ではこのコードが抜けたままビルドが通っていたので、2026-12-28 から `#error` で止める（`IOS_HANDOFF.md` の「iPhone Duo 実機でのテスト」）。
 - 確認済み: ノート PC 持ち（横の折り目）の半開きで、上に X68000 画面・下にトラックパッド。
 - 既知: 閉じた状態で上下逆さの縦向きにしてもアプリの向きが変わらない（システムがアプリシーンを
   portraitUpsideDown に回さない。キーボード用シーンだけ回る）。Info.plist には追加済み。OS の仕様とみて現状維持。
@@ -337,7 +337,7 @@ iPhoneOS 27.0 SDK（arm64, `-DHAVE_C68K -DTARGET_IOS`）で `clang -fsyntax-only
 - 本の持ち方のドライブベイは、これまでどおり MT-32 の液晶を出す。SC-55 の鍵盤表示はない。
 - 確認: `SoundMonitorView.swift` を Linux の Swift 6.1 と簡易な UIKit の代用品でコンパイルし、作り物の ROM の MT-32 につないで、
   自動切り替え、固定、10 秒後の復帰と描画を見た。
-- 未確認: Xcode でのビルド、実機と実 ROM での表示。
+- 実機で確認（2026-12-28、iPhone Duo / iOS 27.3.1、Xcode 27.3 の Release ビルド）: MIDI 対応のアフターバーナーで MT-32 の表示に切り替わる。
 
 ## RS-232C の対戦ケーブル（2026-11-11）
 

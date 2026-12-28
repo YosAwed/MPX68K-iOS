@@ -106,7 +106,7 @@ ROM には著作権があります。使用が認められた入手元のもの�
 3. **MPX68K iOS** スキームと、iPhone / iPad のシミュレータまたは接続した実機を選びます。
 4. ビルドして実行します。実機に入れるには Apple Developer アカウントでの署名が必要な場合があります。
 
-ビルドには iOS 27.1 以降の SDK を使ってください。iOS 27.0 SDK でもエラーなくビルドできますが、iPhone Duo の配置とヒンジのコードが外れ、半開きでも全画面のままになります。先に `sh tools/check_ios_build_env.sh` を実行すれば、SDK が足りているかを「成功したビルド」ではなく明示的に確認できます。`xcode-select` が別の Xcode を指している場合は、コマンドラインで `DEVELOPER_DIR` を指定します。
+ビルドには iOS 27.1 以降の SDK を使ってください。iOS 27.0 などの古い SDK には iPhone Duo の配置とヒンジの API がないため、ビルドはエラーで止まります。先に `sh tools/check_ios_build_env.sh` を実行すると、SDK が足りているかを確認できます。`xcode-select` が別の Xcode を指している場合は、コマンドラインで `DEVELOPER_DIR` を指定します。
 
 ```bash
 DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer xcodebuild \

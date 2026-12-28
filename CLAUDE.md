@@ -11,7 +11,7 @@ MPX68K is a Sharp X68000 computer emulator based on the px68k emulator core. The
 ## Build Commands
 
 ### Building the iOS app
-Use an **iOS 27.1 SDK or later** (Xcode 27.1 or later). The iOS 27.0 SDK builds without errors but silently drops the iPhone Duo arrangement / hinge code behind `#if canImport(UIKit.UIArrangementViewController)`. `xcode-select` may point at an older Xcode, so set `DEVELOPER_DIR`.
+Use an **iOS 27.1 SDK or later** (Xcode 27.1 or later). An older SDK lacks the iPhone Duo arrangement / hinge APIs, so `GameViewController.swift` stops the build with an `#error` there. `xcode-select` may point at an older Xcode, so set `DEVELOPER_DIR`.
 
 ```bash
 # Check the SDK first: fails loudly on an SDK older than 27.1

@@ -16,8 +16,9 @@ python3 tools/generate_ios_project.py                           # iOS プロジ�
 open "MPX68K iOS.xcodeproj"
 ```
 
-- **Xcode**: ビルドは Xcode 27.1 以降を使う（iOS 27.0 SDK は使わない。27.0 でもビルドは通るが、iPhone Duo の
-  `UIArrangementViewController`・`UIHingeInteraction` のコードが `#if canImport` で丸ごと外れ、半開きでも全画面のままになる。
+- **Xcode**: ビルドは Xcode 27.1 以降を使う（iOS 27.0 SDK には iPhone Duo の
+  `UIArrangementViewController`・`UIHingeInteraction` がなく、`GameViewController.swift` の `#error` でビルドが止まる。
+  2026-12-28 より前のソースは 27.0 でもビルドが通ってしまい、半開きでも全画面のままのアプリができる。
   アプリの `Info.plist` の `DTSDKName` で SDK のバージョンを確かめられる）。iPhone Duo（全画面表示・`UIArrangementViewController`・`UIHingeInteraction`）の確認には
   **Xcode 27.1 以降** と **iOS 27.1 以降のシミュレータランタイム** が必要。2026-12-17 の作業環境では `/Applications/Xcode.app` が 27.2、既定の SDK が 27.0 なので、
   コマンドラインでは `DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer` を付ける。ランタイムがなければ
@@ -119,6 +120,26 @@ sh tools/release/archive_ios.sh 11
 CLI の場合は `xcodebuild -exportArchive` の `-exportOptionsPlist` に `tools/release/TestFlightInternalOnly.plist` を指定すると **その場でアップロードされる**。
 この設定はビルド番号を維持し、シンボルを送信する。内部専用ビルドを外部テストやストア公開には転用できない。外部用の IPA は [書き出し手順](IOS_EXTERNAL_TESTFLIGHT.md) に従って作成する。
 最初は自分だけの内部グループに手動で追加し、端末の重要なディスクイメージは事前にバックアップする。
+
+### iPhone Duo 実機でのテスト
+
+```bash
+export DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer   # iOS 27.1 以降の SDK が入った Xcode
+sh tools/check_ios_build_env.sh iphoneos
+xcodebuild -project "MPX68K iOS.xcodeproj" -scheme "MPX68K iOS" -configuration Release -destination 'generic/platform=iOS' -allowProvisioningUpdates build
+xcrun devicectl list devices
+xcrun devicectl device install app --device <実機の Identifier> <DerivedData>/Build/Products/Release-iphoneos/MPX68K.app
+```
+
+- **`devicectl` には名前ではなく Identifier を渡す。** 一覧にはシミュレータも出て、「iPhone Duo」という名前はシミュレータの方に当たる
+  （`The simulator must be booted to use this capability.` で失敗する）。実機の機種名は「iPhone」とだけ出る（iOS 27.3.1）。
+  `--json-output` で `reality` が `physical`、`productType` が `iPhone19,4` のものが実機の Duo。
+- 上書きインストールなら ROM とディスクイメージは残る。アプリを削除すると消える。
+- **折り目のコードが動いているかは、ゆっくり閉じて約 50° で CRT の電源が切れる演出が出るかで分かる。**
+- **半開きでも全画面のままのとき**（2026-12-28 に発生）: まず `DTSDKName` を確かめる。27.1 以降の SDK なのに分かれず、CRT の演出も出ないときは、
+  Mac の Xcode を終了し、Duo を Mac から外して再起動し、つながないままホーム画面から開くと直った。
+  直前に、別の場所にあった Xcode 27.0 から Duo でアプリを実行していた。4 章のシミュレータの癖（Xcode 27.0 のツール）と似ているが、
+  実機での原因は確かめていない。
 
 ### iPad 実機でのテスト
 

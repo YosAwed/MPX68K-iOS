@@ -10,7 +10,7 @@
 
 ## Build, Test, and Development Commands
 - This repository is the iOS port, developed separately from the macOS repository. The macOS target is not built here; `X68000.xcodeproj` is kept only as the source that `tools/generate_ios_project.py` generates `MPX68K iOS.xcodeproj` from. Do not edit the generated iOS project by hand — rerun the generator after adding or removing sources.
-- Verify the toolchain first: `sh tools/check_ios_build_env.sh` (requires an iOS 27.1+ SDK; older SDKs build but silently drop the iPhone Duo code).
+- Verify the toolchain first: `sh tools/check_ios_build_env.sh` (requires an iOS 27.1+ SDK; older SDKs lack the iPhone Duo APIs and the build stops with an `#error`).
 - Open in Xcode: `open "MPX68K iOS.xcodeproj"` (scheme `MPX68K iOS`).
 - Debug build: `xcodebuild -project "MPX68K iOS.xcodeproj" -scheme "MPX68K iOS" -configuration Debug -destination 'generic/platform=iOS Simulator' build`.
 - Host-side core tests (no Xcode or ROMs needed): `make -C tests/core`, `make -C tests/core musashi`, `make -C tests/mt32`, `make -C tests/sc55`.

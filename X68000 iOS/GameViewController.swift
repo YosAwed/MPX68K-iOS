@@ -10,6 +10,12 @@ import UIKit
 import SpriteKit
 import UniformTypeIdentifiers
 
+// The iPhone Duo code below is behind the same check, so an older SDK would leave it out
+// and still build an app, which then stays full screen when partially folded.
+#if !canImport(UIKit.UIArrangementViewController)
+#error("Build with the iOS 27.1 SDK or later (Xcode 27.1+). This SDK lacks the iPhone Duo arrangement and hinge APIs.")
+#endif
+
 final class GameViewController: UIViewController {
 
     /// FileSystem から起動メディアの確認を依頼するための参照（macOS 版と同じ名前）。
