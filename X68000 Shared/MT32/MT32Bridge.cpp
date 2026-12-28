@@ -43,17 +43,23 @@ const ROMInfo *identify(const uint8_t *data, size_t size) {
     return ROMInfo::getROMInfo(&file, ROMInfo::getFullROMInfos());
 }
 
-// Counts the note-ons of each MIDI channel: a key struck again between two looks at the
-// synth would otherwise be missed.
+// Keeps track of the note-ons, which the synth's state alone does not tell: a key struck
+// again between two looks at it would be missed.
 class NoteCountingParser : public DefaultMidiStreamParser {
 public:
-    Bit32u noteOns[16] = {};
+    Bit32u noteOns[16] = {};            // per MIDI channel
+    Bit32u struck[16][128] = {};        // the channel's noteOns when the key was last struck
+    Bit32u counted[16] = {};            // noteOns already added to the parts
+    Bit32u partNoteOns[X68MT32_PART_COUNT] = {};
     explicit NoteCountingParser(Synth &synth) : DefaultMidiStreamParser(synth) {}
 
 protected:
     void handleShortMessage(const Bit32u message) override {
         const bool hasVelocity = ((message >> 16) & 0x7F) != 0;
-        if ((message & 0xF0) == 0x90 && hasVelocity) ++noteOns[message & 0x0F];
+        if ((message & 0xF0) == 0x90 && hasVelocity) {
+            const Bit32u channel = message & 0x0F;
+            struck[channel][(message >> 8) & 0x7F] = ++noteOns[channel];
+        }
         DefaultMidiStreamParser::handleShortMessage(message);
     }
 };
@@ -61,16 +67,18 @@ protected:
 const Bit8u kRhythmPart = 8;
 
 // Munt plays the closed and open hi-hat (rhythm timbres 7 and 8) as keys 1 and 0, so that
-// they cut each other off. Returns the MIDI note such a key is assigned to.
-Bit8u rhythmNote(Synth &synth, Bit8u key) {
+// they cut each other off. Returns the MIDI note such a key is assigned to, the one struck
+// last if there are several. `struck` belongs to the rhythm part's channel.
+Bit8u rhythmNote(Synth &synth, const Bit32u *struck, Bit8u key) {
     if (key > 1) return key;
     const Bit8u timbre = key == 1 ? 64 + 6 : 64 + 7;
     MemParams::RhythmTemp setup[85] = {};
     synth.readMemory(MT32EMU_MEMADDR(0x030110), sizeof(setup), reinterpret_cast<Bit8u *>(setup));
-    for (Bit8u i = 0; i < 85; ++i) {
-        if (setup[i].timbre == timbre) return 24 + i;
+    Bit8u note = key;
+    for (Bit8u i = 24; i < 24 + 85; ++i) {
+        if (setup[i - 24].timbre == timbre && (note == key || struck[i] > struck[note])) note = i;
     }
-    return key;
+    return note;
 }
 
 // The first MT-32s (control ROM v1.x) add a part's key shift when they set the pitch, so
@@ -80,7 +88,7 @@ bool addsKeyShiftLate(const ROMImage &controlImage) {
     return std::strncmp(name, "ctrl_mt32_1_", 12) == 0 || std::strcmp(name, "ctrl_mt32_bluer") == 0;
 }
 
-void readParts(Synth &synth, const NoteCountingParser *parser, bool lateKeyShift, X68MT32PartState *parts) {
+void readParts(Synth &synth, NoteCountingParser &parser, bool lateKeyShift, X68MT32PartState *parts) {
     MemParams::PatchTemp patches[X68MT32_PART_COUNT] = {};
     synth.readMemory(MT32EMU_MEMADDR(0x030000), sizeof(patches), reinterpret_cast<Bit8u *>(patches));
     Bit8u channels[X68MT32_PART_COUNT] = {};
@@ -92,7 +100,7 @@ void readParts(Synth &synth, const NoteCountingParser *parser, bool lateKeyShift
         const Bit32u count = synth.getPlayingNotes(i, keys, velocities);
         const int shift = lateKeyShift && i != kRhythmPart ? int(patches[i].patch.keyShift) - 24 : 0;
         for (Bit32u n = 0; n < count; ++n) {
-            const int key = i == kRhythmPart ? rhythmNote(synth, keys[n]) : keys[n];
+            const int key = i == kRhythmPart ? rhythmNote(synth, parser.struck[channels[i] & 0x0F], keys[n]) : keys[n];
             const int note = std::min(127, std::max(0, key + shift));
             part.keys[note / 64] |= uint64_t(1) << (note % 64);
             part.velocity = std::max(part.velocity, velocities[n]);
@@ -100,9 +108,11 @@ void readParts(Synth &synth, const NoteCountingParser *parser, bool lateKeyShift
         part.isHeld = (held >> i) & 1;
         part.outputLevel = patches[i].outputLevel;
         part.panpot = patches[i].panpot;
-        if (parser != nullptr && channels[i] < 16) part.noteOns = parser->noteOns[channels[i]];
+        if (channels[i] < 16) parser.partNoteOns[i] += parser.noteOns[channels[i]] - parser.counted[channels[i]];
+        part.noteOns = parser.partNoteOns[i];
         copyString(part.timbreName, sizeof(part.timbreName), synth.getPatchName(i));
     }
+    std::copy(parser.noteOns, parser.noteOns + 16, parser.counted);
 }
 
 // The emulated LCD, MIDI MESSAGE LED and part states, published after each render for the UI thread.
@@ -113,13 +123,13 @@ struct PublishedState {
     X68MT32PartState parts[X68MT32_PART_COUNT] = {};
     bool valid = false;
 
-    void publish(Synth *synth, const NoteCountingParser *parser, bool lateKeyShift) {
+    void publish(Synth *synth, NoteCountingParser *parser, bool lateKeyShift) {
         char current[21] = {};
         bool led = false;
         X68MT32PartState currentParts[X68MT32_PART_COUNT] = {};
         if (synth != nullptr) {
             led = synth->getDisplayState(current);
-            readParts(*synth, parser, lateKeyShift, currentParts);
+            readParts(*synth, *parser, lateKeyShift, currentParts);
         }
         std::lock_guard<std::mutex> lock(mutex);
         std::memcpy(text, current, sizeof(text));

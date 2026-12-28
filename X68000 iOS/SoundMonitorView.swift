@@ -34,6 +34,11 @@ struct MIDIActivityWatch {
         }
         return now < activeUntil
     }
+
+    /// Ignores what came while nobody asked: there is no telling how long ago that was.
+    mutating func resume() {
+        lastActivity = X68000_GetMIDIActivity()
+    }
 }
 
 final class SoundMonitorView: UIView {
@@ -185,6 +190,7 @@ final class SoundMonitorView: UIView {
             link.add(to: .main, forMode: .common)
             displayLink = link
             lastStep = 0
+            midiWatch.resume()
         } else if !wantsUpdates, let link = displayLink {
             link.invalidate()
             displayLink = nil
@@ -317,7 +323,8 @@ final class SoundMonitorView: UIView {
             return
         }
         for (i, state) in mt32States.enumerated() {
-            var p = mt32Parts[i]
+            // The core clears its note counts on reset; start the part over.
+            var p = state.noteOns < mt32Parts[i].noteOns ? MT32Part() : mt32Parts[i]
             p.keys = Self.notes(in: state.keys)
             p.isHeld = state.isHeld
             p.panpot = Int(state.panpot)
@@ -529,7 +536,10 @@ final class SoundMonitorView: UIView {
         drawKeyboard(in: keys, context: context)
         let color = (p.isHeld ? Palette.keyLit : Palette.keyHeld).withAlphaComponent(0.4 + 0.6 * min(1, p.envelope))
         for note in p.keys {
-            highlightKey(note, in: keys, color: color, context: context)
+            // The part's range is wider than the keyboard; use the nearest octave shown.
+            let lowest = 12 * (Self.firstOctave + 1)
+            let octave = min(Self.octaves - 1, max(0, note / 12 - Self.firstOctave - 1))
+            highlightKey(lowest + 12 * octave + note % 12, in: keys, color: color, context: context)
         }
 
         drawMeter(level: p.level, peak: p.peak, in: cols.meter.insetBy(dx: 0, dy: row.height * 0.28), context: context)

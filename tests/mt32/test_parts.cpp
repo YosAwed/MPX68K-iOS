@@ -176,14 +176,31 @@ static void check(const Unit &unit)
     render(2);
     CHECK(has(state()[8], 46) && !has(state()[8], 0) && !has(state()[8], 1));
 
-    // Moving part 2 to MIDI channel 1 moves its note count along; a part switched off counts nothing.
+    // With a second closed hi-hat assigned (note 44), the one that was struck is reported.
+    sysex(0x030110 + (44 - 24) * 4, {64 + 6});
+    send({0x99, 44, 110});
+    render(2);
+    CHECK(has(state()[8], 44) && !has(state()[8], 42));
+    send({0x99, 42, 110});
+    render(2);
+    CHECK(has(state()[8], 42) && !has(state()[8], 44));
+
+    // Part 2 on MIDI channel 1, then switched off, then on part 1's channel: only the notes
+    // it is given count, not what the channel has played before.
     sysex(0x10000E, {0});
     send({0x90, 72, 100});
     render(2);
     CHECK(state()[1].noteOns == 1);
     sysex(0x10000E, {16});
-    render(1);
-    CHECK(state()[1].noteOns == 0);
+    send({0x90, 72, 100});
+    render(2);
+    CHECK(state()[1].noteOns == 1);
+    sysex(0x10000E, {1});
+    render(2);
+    CHECK(state()[1].noteOns == 1);
+    send({0x91, 62, 100});
+    render(2);
+    CHECK(state()[1].noteOns == 2);
 
     // Reset starts over; unloading ends it.
     CHECK(X68MT32_Reset());
