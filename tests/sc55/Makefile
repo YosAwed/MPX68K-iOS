@@ -16,8 +16,9 @@ native:
 
 # Pan of a part, set by CC10 and by GS, on made-up ROMs.
 pan:
-	$(CXX) -std=c++14 -O1 $(SAN) -Wall -Wextra test_pan.cpp "$(NATIVE)/ControlROM.cpp" -o /tmp/mpx68k-test-sc55-pan
-	/tmp/mpx68k-test-sc55-pan
+	@set -eu; dir=$$(mktemp -d); \
+	$(CXX) -std=c++14 -O1 $(SAN) -Wall -Wextra test_pan.cpp "$(NATIVE)/ControlROM.cpp" -o "$$dir/pan"; \
+	"$$dir/pan"
 
 # Comparisons with Nuked SC-55, which was removed from this repository. Take the
 # adapted copy from the history, outside the source tree, and name its folder:
