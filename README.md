@@ -30,6 +30,8 @@ On iPhone Duo (iOS 27.1 or later), the layout follows how the device is held:
 
 An MMDSP-style monitor of the OPM (YM2151) and ADPCM: for each of the eight FM channels it shows the note, a 7-octave keyboard, a level meter with peak hold, the pan, and the algorithm (`NOIS` when channel 8 plays noise), plus the ADPCM playback state, LFO, and ADPCM sample rate. Levels are estimated from the register writes, since the FM engine does not expose its internal state.
 
+While a game sends MIDI to the internal MT-32, the monitor shows the MT-32 instead: parts 1–8 and the rhythm part, each with its timbre name, a keyboard with every sounding note (chords included), a level meter estimated from the key velocity and part volume, and the pan. It returns to the OPM 10 seconds after the last MIDI message. Tap the monitor to switch by hand; `HOLD` in the header means your choice is kept, and another tap goes back. SC-55 and external MIDI are not shown here.
+
 ## Requirements
 
 - iPhone or iPad running **iOS/iPadOS 17.0 or later**. The iPhone Duo posture layouts and hinge features need **iOS 27.1 or later**.

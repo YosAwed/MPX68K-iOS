@@ -35,6 +35,30 @@ bool X68MT32_Render(float *left, float *right, size_t frames);
 // The emulated 20-character LCD (text gets 21 bytes, NUL-terminated) and the MIDI MESSAGE
 // LED as of the last render; may be called from any thread. False when no synth is loaded.
 bool X68MT32_GetDisplay(char *text, bool *midiMessageLED);
+
+enum { X68MT32_PART_COUNT = 9 };
+/// What one part is playing (parts 1-8, then the rhythm part).
+typedef struct {
+    /// Sounding keys: MIDI note n is bit n % 64 of keys[n / 64]. A released key stays
+    /// until its sound has faded out.
+    uint64_t keys[2];
+    /// Notes received for this part since the synth was loaded or reset (wraps around).
+    uint32_t noteOns;
+    /// Velocity of the loudest sounding key, 0 when the part is silent.
+    uint8_t velocity;
+    /// Part volume, 0-100.
+    uint8_t outputLevel;
+    /// 0 = right, 7 = centre, 14 = left. Of no meaning for the rhythm part, where every key has its own.
+    uint8_t panpot;
+    /// False when only released keys still sound.
+    bool isHeld;
+    /// Name of the part's timbre, NUL-terminated (of the last key played on the rhythm part).
+    char timbreName[11];
+} X68MT32PartState;
+
+// The X68MT32_PART_COUNT parts as of the last render; may be called from any thread.
+// False (and `parts` untouched) when no synth is loaded.
+bool X68MT32_GetParts(X68MT32PartState *parts);
 #ifdef __cplusplus
 }
 #endif
