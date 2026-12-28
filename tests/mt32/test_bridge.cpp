@@ -35,10 +35,14 @@ int main()
     CHECK(X68MT32_SampleRate() == 0);
     char display[21];
     bool led = true;
+    X68MT32PartState parts[X68MT32_PART_COUNT] = {};
+    parts[0].velocity = 99;
     CHECK(!X68MT32_GetDisplay(display, &led));
+    CHECK(!X68MT32_GetParts(parts) && parts[0].velocity == 99);
     CHECK(!X68MT32_Load(junk.data(), junk.size(), pcm.data(), pcm.size()));
     CHECK(!X68MT32_Render(left, right, 512));
     CHECK(!X68MT32_GetDisplay(display, &led));
+    CHECK(!X68MT32_GetParts(parts));
     X68MT32_Unload();
     X68MT32_Unload();
     CHECK(!X68MT32_GetDisplay(nullptr, nullptr));

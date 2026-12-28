@@ -30,6 +30,8 @@ On iPhone Duo (iOS 27.1 or later), the layout follows how the device is held:
 
 An MMDSP-style monitor of the OPM (YM2151) and ADPCM: for each of the eight FM channels it shows the note, a 7-octave keyboard, a level meter with peak hold, the pan, and the algorithm (`NOIS` when channel 8 plays noise), plus the ADPCM playback state, LFO, and ADPCM sample rate. Levels are estimated from the register writes, since the FM engine does not expose its internal state.
 
+While a game sends MIDI to the internal MT-32, the monitor shows the MT-32 instead: parts 1–8 and the rhythm part, each with its timbre name, a keyboard with every sounding note (chords included), a level meter estimated from the key velocity and part volume, and the pan. It returns to the OPM 10 seconds after the last MIDI message. Each tap on the monitor switches to the other display; `HOLD` in the header means your choice is kept instead of following the MIDI. SC-55 and external MIDI are not shown here.
+
 ## Requirements
 
 - iPhone or iPad running **iOS/iPadOS 17.0 or later**. The iPhone Duo posture layouts and hinge features need **iOS 27.1 or later**.
@@ -98,7 +100,7 @@ As on real hardware, the X68000 starts with the main memory size stored in SRAM 
 3. Select the **MPX68K iOS** scheme and an iPhone or iPad simulator, or a connected device.
 4. Build and run. Installing on a physical device may require signing with your Apple Developer account.
 
-Build with an iOS 27.1 SDK or later. The iOS 27.0 SDK builds without errors but leaves out the iPhone Duo arrangement and hinge code, so the app stays full screen when the device is partially folded. Run `sh tools/check_ios_build_env.sh` first to verify the SDK instead of finding out from a "successful" build. If `xcode-select` points at another Xcode, set `DEVELOPER_DIR` on the command line:
+Build with an iOS 27.1 SDK or later. An older SDK, such as iOS 27.0, lacks the iPhone Duo arrangement and hinge APIs, so the build stops with "cannot find 'UIArrangementViewController' in scope". Run `sh tools/check_ios_build_env.sh` to check the SDK before building. If `xcode-select` points at another Xcode, set `DEVELOPER_DIR` on the command line:
 
 ```bash
 DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer xcodebuild \

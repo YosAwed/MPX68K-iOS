@@ -30,6 +30,8 @@ iPhone Duo（iOS 27.1 以降）では、持ち方に合わせて画面構成が�
 
 MMDSP 風の OPM（YM2151）と ADPCM のモニターです。FM 8 チャンネルそれぞれの音名、7 オクターブの鍵盤、ピーク保持つきレベルメーター、パン、アルゴリズム（チャンネル 8 がノイズのときは `NOIS`）と、ADPCM の再生状態、LFO、ADPCM のサンプリング周波数を表示します。FM 音源エンジンは内部状態を出さないので、レベルはレジスタへの書き込みから推定しています。
 
+ゲームが内蔵 MT-32 に MIDI を送っている間は、MT-32 の表示に切り替わります。パート 1〜8 とリズムの 9 段で、音色名、鳴っている音をすべて示す鍵盤（和音も表示）、レベルメーター（ベロシティとパートの音量から推定）、パンを表示します。最後の MIDI から 10 秒で OPM に戻ります。モニターをタップするたびに、もう一方の表示に切り替わります。見出しに `HOLD` と出ている間は、MIDI の有無にかかわらず選んだ表示のままです。SC-55 と外部 MIDI はここには表示しません。
+
 ## 動作環境
 
 - **iOS / iPadOS 17.0 以降**の iPhone / iPad（arm64）。iPhone Duo の姿勢別レイアウトとヒンジの機能は **iOS 27.1 以降**。
@@ -104,7 +106,7 @@ ROM には著作権があります。使用が認められた入手元のもの�
 3. **MPX68K iOS** スキームと、iPhone / iPad のシミュレータまたは接続した実機を選びます。
 4. ビルドして実行します。実機に入れるには Apple Developer アカウントでの署名が必要な場合があります。
 
-ビルドには iOS 27.1 以降の SDK を使ってください。iOS 27.0 SDK でもエラーなくビルドできますが、iPhone Duo の配置とヒンジのコードが外れ、半開きでも全画面のままになります。先に `sh tools/check_ios_build_env.sh` を実行すれば、SDK が足りているかを「成功したビルド」ではなく明示的に確認できます。`xcode-select` が別の Xcode を指している場合は、コマンドラインで `DEVELOPER_DIR` を指定します。
+ビルドには iOS 27.1 以降の SDK を使ってください。iOS 27.0 などの古い SDK には iPhone Duo の配置とヒンジの API がないため、ビルドは「cannot find 'UIArrangementViewController' in scope」というエラーで止まります。先に `sh tools/check_ios_build_env.sh` を実行すると、SDK が足りているかを確認できます。`xcode-select` が別の Xcode を指している場合は、コマンドラインで `DEVELOPER_DIR` を指定します。
 
 ```bash
 DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer xcodebuild \

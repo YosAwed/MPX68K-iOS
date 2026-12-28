@@ -1,10 +1,10 @@
 #!/bin/sh
 # Verify the Xcode / iOS SDK can actually build the iPhone Duo code.
 #
-# An iOS 27.0 SDK builds this project without errors, but the
-# UIArrangementViewController / UIHingeInteraction code is compiled out
-# behind #if canImport, so a "successful" build silently loses the Duo
-# layouts. Fail loudly here instead (see docs/IOS_HANDOFF.md).
+# An SDK older than iOS 27.1 lacks UIArrangementViewController and
+# UIHingeInteraction, and the build stops in GameViewController.swift with
+# "cannot find ... in scope". This tells beforehand, without a build (see
+# docs/IOS_HANDOFF.md).
 #
 # Usage: sh tools/check_ios_build_env.sh [iphonesimulator|iphoneos]
 # Honours DEVELOPER_DIR the same way xcodebuild does.
@@ -33,7 +33,7 @@ fi
 lowest="$(printf '%s\n%s\n' "$MIN_SDK" "$sdk_version" | sort -V | head -n 1)"
 if [ "$lowest" != "$MIN_SDK" ]; then
     echo "error: $name SDK $sdk_version is older than $MIN_SDK." >&2
-    echo "       Builds would succeed but silently drop the iPhone Duo code." >&2
+    echo "       It lacks the iPhone Duo APIs, so the build would stop with an error." >&2
     echo "       Use Xcode with the iOS $MIN_SDK SDK or later (set DEVELOPER_DIR if needed)." >&2
     exit 1
 fi

@@ -321,10 +321,7 @@ final class DriveBayView: UIView {
     /// Shown instead of the module LCD while no MIDI comes (FM-only games, external MIDI).
     private let opmMonitor = SoundMonitorView(compact: true)
     private var displayLink: CADisplayLink?
-    /// The module LCD stays up this long after the last MIDI channel message.
-    private static let midiHold: CFTimeInterval = 10
-    private var lastMIDIActivity = X68000_GetMIDIActivity()
-    private var midiSeenUntil: CFTimeInterval = 0
+    private var midiWatch = MIDIActivityWatch()
 
     /// Height of the three drive slots; the module panel adds its own height below them.
     private static let slotsHeight: CGFloat = 3 * 46 + 2 * 8
@@ -401,13 +398,7 @@ final class DriveBayView: UIView {
             view = current.superview
         }
         guard window != nil else { return }
-        let now = CACurrentMediaTime()
-        let midiActivity = X68000_GetMIDIActivity()
-        if midiActivity != lastMIDIActivity {
-            lastMIDIActivity = midiActivity
-            midiSeenUntil = now + Self.midiHold
-        }
-        let kind = now < midiSeenUntil ? activeModuleProvider?() : nil
+        let kind = midiWatch.isActive(at: CACurrentMediaTime()) ? activeModuleProvider?() : nil
         sc55Panel.setHiddenInStackView(kind != .sc55)
         mt32Panel.setHiddenInStackView(kind != .mt32)
         opmMonitor.setHiddenInStackView(kind != nil)
