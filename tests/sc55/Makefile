@@ -16,7 +16,7 @@ native:
 
 # Pan of a part, set by CC10 and by GS, on made-up ROMs.
 pan:
-	@set -eu; dir=$$(mktemp -d); \
+	@set -eu; dir=$$(mktemp -d); trap 'rm -f "$$dir/pan"; rmdir "$$dir"' EXIT; \
 	$(CXX) -std=c++14 -O1 $(SAN) -Wall -Wextra test_pan.cpp "$(NATIVE)/ControlROM.cpp" -o "$$dir/pan"; \
 	"$$dir/pan"
 
