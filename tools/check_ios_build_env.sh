@@ -2,8 +2,8 @@
 # Verify the Xcode / iOS SDK can actually build the iPhone Duo code.
 #
 # An SDK older than iOS 27.1 lacks UIArrangementViewController and
-# UIHingeInteraction, and the build stops with an #error in
-# GameViewController.swift. This tells beforehand, without a build (see
+# UIHingeInteraction, and the build stops in GameViewController.swift with
+# "cannot find ... in scope". This tells beforehand, without a build (see
 # docs/IOS_HANDOFF.md).
 #
 # Usage: sh tools/check_ios_build_env.sh [iphonesimulator|iphoneos]

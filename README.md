@@ -100,7 +100,7 @@ As on real hardware, the X68000 starts with the main memory size stored in SRAM 
 3. Select the **MPX68K iOS** scheme and an iPhone or iPad simulator, or a connected device.
 4. Build and run. Installing on a physical device may require signing with your Apple Developer account.
 
-Build with an iOS 27.1 SDK or later. An older SDK, such as iOS 27.0, lacks the iPhone Duo arrangement and hinge APIs, so the build stops with an error. Run `sh tools/check_ios_build_env.sh` to check the SDK before building. If `xcode-select` points at another Xcode, set `DEVELOPER_DIR` on the command line:
+Build with an iOS 27.1 SDK or later. An older SDK, such as iOS 27.0, lacks the iPhone Duo arrangement and hinge APIs, so the build stops with "cannot find 'UIArrangementViewController' in scope". Run `sh tools/check_ios_build_env.sh` to check the SDK before building. If `xcode-select` points at another Xcode, set `DEVELOPER_DIR` on the command line:
 
 ```bash
 DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer xcodebuild \

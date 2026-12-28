@@ -17,7 +17,8 @@ open "MPX68K iOS.xcodeproj"
 ```
 
 - **Xcode**: ビルドは Xcode 27.1 以降を使う（iOS 27.0 SDK には iPhone Duo の
-  `UIArrangementViewController`・`UIHingeInteraction` がなく、`GameViewController.swift` の `#error` でビルドが止まる。
+  `UIArrangementViewController`・`UIHingeInteraction` がなく、`GameViewController.swift` の
+  「cannot find 'UIArrangementViewController' in scope」でビルドが止まる。
   2026-12-28 より前のソースは 27.0 でもビルドが通ってしまい、半開きでも全画面のままのアプリができる。
   アプリの `Info.plist` の `DTSDKName` で SDK のバージョンを確かめられる）。iPhone Duo（全画面表示・`UIArrangementViewController`・`UIHingeInteraction`）の確認には
   **Xcode 27.1 以降** と **iOS 27.1 以降のシミュレータランタイム** が必要。2026-12-17 の作業環境では `/Applications/Xcode.app` が 27.2、既定の SDK が 27.0 なので、

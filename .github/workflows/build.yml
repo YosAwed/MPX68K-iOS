@@ -28,8 +28,8 @@ jobs:
 
   ios-build:
     name: iOS app build
-    # Needs an iOS 27.1+ SDK for the iPhone Duo code; older SDKs stop with an
-    # #error (see tools/check_ios_build_env.sh). Until the runner image ships
+    # Needs an iOS 27.1+ SDK for the iPhone Duo code; it doesn't compile with
+    # older ones (see tools/check_ios_build_env.sh). Until the runner image ships
     # that SDK, the build is skipped with a warning rather than failing every run.
     runs-on: macos-26
     steps:

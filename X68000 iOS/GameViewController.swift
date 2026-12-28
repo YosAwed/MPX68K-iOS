@@ -10,11 +10,11 @@ import UIKit
 import SpriteKit
 import UniformTypeIdentifiers
 
-// The iPhone Duo code below is behind the same check, so an older SDK would leave it out
-// and still build an app, which then stays full screen when partially folded.
-#if !canImport(UIKit.UIArrangementViewController)
-#error("Build with the iOS 27.1 SDK or later (Xcode 27.1+). This SDK lacks the iPhone Duo arrangement and hinge APIs.")
-#endif
+// "Cannot find 'UIArrangementViewController' / 'UIHinge' in scope" below means that the SDK is
+// too old: build with the iOS 27.1 SDK or later (Xcode 27.1+). Don't put that code behind
+// #if canImport: an older SDK then leaves it out and still builds an app, which stays full
+// screen when partially folded. (Nor add an #error on canImport: Xcode's dependency scan
+// takes the APIs for missing even when the SDK has them.)
 
 final class GameViewController: UIViewController {
 
@@ -378,7 +378,6 @@ final class GameViewController: UIViewController {
 
     private func setUpLayout() {
         let container: UIViewController
-        #if canImport(UIKit.UIArrangementViewController)
         if #available(iOS 27.1, *) {
             // Overlay arrangement: the primary (controls) sits on top of the secondary
             // (screen); when partially folded they move to either side of the fold.
@@ -390,9 +389,6 @@ final class GameViewController: UIViewController {
         } else {
             container = OverlayContainerViewController(screen: screenController, controls: controlPanel)
         }
-        #else
-        container = OverlayContainerViewController(screen: screenController, controls: controlPanel)
-        #endif
 
         addChild(container)
         container.view.translatesAutoresizingMaskIntoConstraints = false
@@ -468,14 +464,12 @@ final class GameViewController: UIViewController {
             self.updateDebugHingeLabel()
         }
         #endif
-        #if canImport(UIKit.UIArrangementViewController)
         if #available(iOS 27.1, *) {
             let interaction = UIHingeInteraction { [weak self] _, update in
                 self?.hingeChanged(update.hinge)
             }
             view.addInteraction(interaction)
         }
-        #endif
     }
 
     #if DEBUG && targetEnvironment(simulator)
@@ -527,7 +521,6 @@ final class GameViewController: UIViewController {
         }
     }
 
-    #if canImport(UIKit.UIArrangementViewController)
     @available(iOS 27.1, *)
     private func hingeChanged(_ hinge: UIHinge?) {
         // Folding changes where the panes go; make sure the layout state follows.
@@ -550,7 +543,6 @@ final class GameViewController: UIViewController {
             screenController.resetPower()
         }
     }
-    #endif
 
     // MARK: - CYBER STICK
 
