@@ -59,7 +59,14 @@ class MIDIController {
         var displayName: String { self == .sc55 ? "SC-55" : "MT-32" }
     }
 
-    private(set) var activeInternalSynth: InternalSynth?
+    private(set) var activeInternalSynth: InternalSynth? {
+        didSet {
+            if activeInternalSynth != oldValue { activityAtRouteChange = X68000_GetMIDIActivity() }
+        }
+    }
+    /// X68000_GetMIDIActivity() when `activeInternalSynth` last changed: what was counted
+    /// after that went to the current destination.
+    private(set) var activityAtRouteChange = X68000_GetMIDIActivity()
     var usesInternalSC55: Bool { activeInternalSynth == .sc55 }
     var usesInternalMT32: Bool { activeInternalSynth == .mt32 }
 

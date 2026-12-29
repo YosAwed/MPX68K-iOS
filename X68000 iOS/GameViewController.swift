@@ -887,6 +887,9 @@ final class GameViewController: UIViewController {
         soundMonitor.activeModuleProvider = { [weak self] in
             self?.gameScene?.midiOutputController.activeInternalSynth
         }
+        soundMonitor.routeActivityProvider = { [weak self] in
+            self?.gameScene?.midiOutputController.activityAtRouteChange
+        }
         panel.addSubview(soundMonitor)
 
         inputModeButton.translatesAutoresizingMaskIntoConstraints = false

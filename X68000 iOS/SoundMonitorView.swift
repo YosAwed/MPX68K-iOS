@@ -41,6 +41,14 @@ struct MIDIActivityWatch {
     mutating func resume() {
         lastActivity = X68000_GetMIDIActivity()
     }
+
+    /// Starts over for a new destination that was selected at the count `activity`: MIDI for
+    /// the previous one doesn't count, but what has already come for the new one does, unless
+    /// `resume` came later. (The count wraps around.)
+    mutating func restart(from activity: UInt32) {
+        activeUntil = 0
+        if Int32(bitPattern: activity &- lastActivity) > 0 { lastActivity = activity }
+    }
 }
 
 final class SoundMonitorView: UIView {
@@ -52,6 +60,8 @@ final class SoundMonitorView: UIView {
     /// The internal sound module MIDI goes to (nil: external MIDI). Without a provider the
     /// monitor always shows the OPM.
     var activeModuleProvider: (() -> MIDIController.InternalSynth?)?
+    /// The MIDI activity count when that module was selected.
+    var routeActivityProvider: (() -> UInt32?)?
     private var midiWatch = MIDIActivityWatch()
     /// The internal module MIDI goes to; with one there are two sources to choose from.
     private var module: MIDIController.InternalSynth?
@@ -323,9 +333,9 @@ final class SoundMonitorView: UIView {
         if current != module {
             module = current
             pinnedSource = nil
-            // The watch doesn't know which module the MIDI went to: start it over, so that
-            // MIDI for the previous one doesn't count.
-            midiWatch = MIDIActivityWatch()
+            // The watch doesn't know which module the MIDI went to: start it over from the
+            // moment of the change.
+            midiWatch.restart(from: routeActivityProvider?() ?? X68000_GetMIDIActivity())
             accessibilityTraits = current != nil ? .button : .none
             accessibilityHint = current.map { "FM 音源と \($0.displayName) の表示を切り替えます" }
         }
