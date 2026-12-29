@@ -9,12 +9,14 @@
 //
 //  While a game sends MIDI to the internal MT-32, the rows show its eight parts and
 //  the rhythm part instead: every sounding key, the timbre, a level meter and the pan.
-//  A tap switches between the two by hand.
+//  For the internal SC-55 they show its sixteen parts the same way. A tap switches
+//  between the OPM and the module by hand.
 //
 //  fmgen has no readable state, so the levels are estimated from the registers:
 //  the carriers' total level, and a simple envelope that restarts on key on and
 //  falls with the carriers' release rate on key off. The MT-32 levels are estimated
-//  the same way from the key velocity and the part volume.
+//  the same way from the key velocity and the part volume. The SC-55 engine measures the
+//  level of each part, so its meters are the bars of the module's own display.
 //
 
 import UIKit
@@ -39,20 +41,30 @@ struct MIDIActivityWatch {
     mutating func resume() {
         lastActivity = X68000_GetMIDIActivity()
     }
+
+    /// Starts over for a new destination that was selected at the count `activity`: MIDI for
+    /// the previous one doesn't count, but what has already come for the new one does, unless
+    /// `resume` came later. (The count wraps around.)
+    mutating func restart(from activity: UInt32) {
+        activeUntil = 0
+        if Int32(bitPattern: activity &- lastActivity) > 0 { lastActivity = activity }
+    }
 }
 
 final class SoundMonitorView: UIView {
 
     private enum Source {
-        case opm, mt32
+        case opm, module
     }
 
     /// The internal sound module MIDI goes to (nil: external MIDI). Without a provider the
     /// monitor always shows the OPM.
     var activeModuleProvider: (() -> MIDIController.InternalSynth?)?
+    /// The MIDI activity count when that module was selected.
+    var routeActivityProvider: (() -> UInt32?)?
     private var midiWatch = MIDIActivityWatch()
-    /// MIDI goes to the internal MT-32, so there are two sources to choose from.
-    private var canShowMT32 = false
+    /// The internal module MIDI goes to; with one there are two sources to choose from.
+    private var module: MIDIController.InternalSynth?
     private var automaticSource = Source.opm
     /// The source chosen with a tap; nil follows the MIDI activity.
     private var pinnedSource: Source?
@@ -94,9 +106,27 @@ final class SoundMonitorView: UIView {
         var timbre = ""
     }
 
+    /// An SC-55 part (1-16).
+    private struct SC55Part {
+        var level: CGFloat = 0
+        var peak: CGFloat = 0
+        var peakHold: CFTimeInterval = 0
+        /// Brightness of the keys only: 1 at a new note, then a little less.
+        var flash: CGFloat = 0
+        var noteOns: UInt32 = 0
+        /// MIDI note numbers: down (or held by a pedal), and released but still sounding.
+        var heldKeys: [Int] = []
+        var releasedKeys: [Int] = []
+        /// GS scale: 0 random, 1 left, 64 centre, 127 right.
+        var pan = 64
+        var instrument = ""
+    }
+
     private var channels = [FMChannel](repeating: FMChannel(), count: 8)
     private var mt32Parts = [MT32Part](repeating: MT32Part(), count: Int(X68MT32_PART_COUNT))
     private var mt32States = [X68MT32PartState](repeating: X68MT32PartState(), count: Int(X68MT32_PART_COUNT))
+    private var sc55Parts = [SC55Part](repeating: SC55Part(), count: Int(X68NATIVE_PART_COUNT))
+    private var sc55States = [X68NativePartState](repeating: X68NativePartState(), count: Int(X68NATIVE_PART_COUNT))
     private var pcmLevel: CGFloat = 0
     private var pcmPeak: CGFloat = 0
     private var pcmPeakHold: CFTimeInterval = 0
@@ -289,31 +319,35 @@ final class SoundMonitorView: UIView {
 
         updateSource(now: now)
         // Both are followed all the time, so that switching doesn't make old notes flash.
-        if canShowMT32 { stepMT32(now: now, dt: dt) }
+        switch module {
+        case .mt32: stepMT32(now: now, dt: dt)
+        case .sc55: stepSC55(now: now, dt: dt)
+        case nil: break
+        }
         setNeedsDisplay()
     }
 
-    /// Picks the MT-32 while MIDI goes to it, unless a tap chose otherwise.
+    /// Picks the internal module while MIDI goes to it, unless a tap chose otherwise.
     private func updateSource(now: CFTimeInterval) {
-        let couldShowMT32 = canShowMT32
-        canShowMT32 = activeModuleProvider?() == .mt32
-        // The watch doesn't know which module the MIDI went to: start it over when the
-        // MT-32 is selected, so that MIDI for another module doesn't count.
-        if canShowMT32 && !couldShowMT32 { midiWatch = MIDIActivityWatch() }
-        automaticSource = canShowMT32 && midiWatch.isActive(at: now) ? .mt32 : .opm
-        if !canShowMT32 { pinnedSource = nil }
-        if canShowMT32 != couldShowMT32 {
-            accessibilityTraits = canShowMT32 ? .button : .none
-            accessibilityHint = canShowMT32 ? "FM 音源と MT-32 の表示を切り替えます" : nil
+        let current = activeModuleProvider?()
+        if current != module {
+            module = current
+            pinnedSource = nil
+            // The watch doesn't know which module the MIDI went to: start it over from the
+            // moment of the change.
+            midiWatch.restart(from: routeActivityProvider?() ?? X68000_GetMIDIActivity())
+            accessibilityTraits = current != nil ? .button : .none
+            accessibilityHint = current.map { "FM 音源と \($0.displayName) の表示を切り替えます" }
         }
-        let value = canShowMT32 ? (source == .mt32 ? "MT-32" : "FM 音源") : nil
+        automaticSource = current != nil && midiWatch.isActive(at: now) ? .module : .opm
+        let value = current.map { source == .module ? $0.displayName : "FM 音源" }
         if accessibilityValue != value { accessibilityValue = value }
     }
 
     /// Shows the other source and keeps it, or follows the MIDI again if that shows it anyway.
     @objc private func toggleSource() {
-        guard canShowMT32 else { return }
-        let other: Source = source == .mt32 ? .opm : .mt32
+        guard module != nil else { return }
+        let other: Source = source == .module ? .opm : .module
         pinnedSource = other == automaticSource ? nil : other
         setNeedsDisplay()
     }
@@ -348,6 +382,32 @@ final class SoundMonitorView: UIView {
             p.level = p.envelope * p.loudness
             Self.updatePeak(level: p.level, peak: &p.peak, hold: &p.peakHold, now: now, dt: dt)
             mt32Parts[i] = p
+        }
+    }
+
+    private func stepSC55(now: CFTimeInterval, dt: CFTimeInterval) {
+        guard X68Native_GetParts(&sc55States) else {
+            sc55Parts = sc55Parts.map { _ in SC55Part() }
+            return
+        }
+        for (i, state) in sc55States.enumerated() {
+            // The core clears its note counts on reset; start the part over.
+            var p = state.noteOns < sc55Parts[i].noteOns ? SC55Part() : sc55Parts[i]
+            p.heldKeys = Self.notes(in: state.heldKeys)
+            p.releasedKeys = Self.notes(in: (state.keys.0 & ~state.heldKeys.0, state.keys.1 & ~state.heldKeys.1))
+            p.pan = Int(state.pan)
+            p.instrument = withUnsafeBytes(of: state.instrumentName) { name in
+                String(decoding: name.prefix(while: { $0 != 0 }), as: UTF8.self)
+            }
+            if state.noteOns != p.noteOns {
+                p.noteOns = state.noteOns
+                p.flash = 1
+            } else {
+                p.flash = 0.7 + (p.flash - 0.7) * CGFloat(exp(-3 * dt))
+            }
+            p.level = CGFloat(state.level) / 16
+            Self.updatePeak(level: p.level, peak: &p.peak, hold: &p.peakHold, now: now, dt: dt)
+            sc55Parts[i] = p
         }
     }
 
@@ -420,14 +480,23 @@ final class SoundMonitorView: UIView {
         guard let context = UIGraphicsGetCurrentContext() else { return }
         let inset = bounds.insetBy(dx: 8, dy: 6)
         let headerHeight: CGFloat = isCompact ? 14 : 18
-        let rowCount: CGFloat = 9
+        let showsSC55 = source == .module && module == .sc55
+        let rowCount = CGFloat(showsSC55 ? sc55Parts.count : 9)
         let rowHeight = min(34, (inset.height - headerHeight - 4) / rowCount)
         let compact = isCompact || inset.width < 330
 
         drawHeader(in: CGRect(x: inset.minX, y: inset.minY, width: inset.width, height: headerHeight))
 
         var y = inset.minY + headerHeight + 4
-        if source == .mt32 {
+        if showsSC55 {
+            for part in sc55Parts.indices {
+                drawSC55Row(part, in: CGRect(x: inset.minX, y: y, width: inset.width, height: rowHeight),
+                            compact: compact, context: context)
+                y += rowHeight
+            }
+            return
+        }
+        if source == .module {
             for part in mt32Parts.indices {
                 drawMT32Row(part, in: CGRect(x: inset.minX, y: y, width: inset.width, height: rowHeight),
                             compact: compact, context: context)
@@ -444,12 +513,12 @@ final class SoundMonitorView: UIView {
                    compact: compact, context: context)
     }
 
-    private func columns(for row: CGRect, compact: Bool, noteWidth: CGFloat? = nil,
+    private func columns(for row: CGRect, compact: Bool, noteWidth: CGFloat? = nil, panWidth: CGFloat? = nil,
                          showsAlgorithm: Bool = true) -> Columns {
         let labelWidth: CGFloat = isCompact ? 26 : 30
         let noteWidth: CGFloat = noteWidth ?? (isCompact ? 28 : 34)
         let meterWidth: CGFloat = isCompact ? 44 : (compact ? 52 : 72)
-        let panWidth: CGFloat = isCompact ? 18 : 22
+        let panWidth: CGFloat = panWidth ?? (isCompact ? 18 : 22)
         let hasAlgorithm = showsAlgorithm && !compact
         let algorithmWidth: CGFloat = 30
         let gap: CGFloat = 6
@@ -472,13 +541,14 @@ final class SoundMonitorView: UIView {
         let size: CGFloat = isCompact ? 9 : 10
         let font = UIFont.monospacedSystemFont(ofSize: size, weight: .bold)
         draw("YM2151 OPM", in: rect, font: font, color: source == .opm ? Palette.label : Palette.unselected, alignment: .left)
-        if canShowMT32 {
+        if let module {
             // Both sources, the one shown lit; "HOLD" while a tap keeps it.
             let tab = CGRect(x: rect.minX + Self.width(of: "YM2151 OPM  ", font: font), y: rect.minY,
                              width: rect.width, height: rect.height)
-            draw("MT-32", in: tab, font: font, color: source == .mt32 ? Palette.label : Palette.unselected, alignment: .left)
+            let name = module.displayName
+            draw(name, in: tab, font: font, color: source == .module ? Palette.label : Palette.unselected, alignment: .left)
             if pinnedSource != nil {
-                draw("HOLD", in: tab.offsetBy(dx: Self.width(of: "MT-32  ", font: font), dy: 0), font: font,
+                draw("HOLD", in: tab.offsetBy(dx: Self.width(of: name + "  ", font: font), dy: 0), font: font,
                      color: Palette.value, alignment: .left)
             }
         }
@@ -536,17 +606,43 @@ final class SoundMonitorView: UIView {
         let keys = cols.keyboard.insetBy(dx: 0, dy: max(2, row.height * 0.12))
         drawKeyboard(in: keys, context: context)
         let color = (p.isHeld ? Palette.keyLit : Palette.keyHeld).withAlphaComponent(0.4 + 0.6 * min(1, p.envelope))
-        for note in p.keys {
-            // The part's range is wider than the keyboard; use the nearest octave shown.
-            let lowest = 12 * (Self.firstOctave + 1)
-            let octave = min(Self.octaves - 1, max(0, note / 12 - Self.firstOctave - 1))
-            highlightKey(lowest + 12 * octave + note % 12, in: keys, color: color, context: context)
-        }
+        for note in p.keys { highlightKey(Self.nearestShown(note), in: keys, color: color, context: context) }
 
         drawMeter(level: p.level, peak: p.peak, in: cols.meter.insetBy(dx: 0, dy: row.height * 0.28), context: context)
         // Every rhythm key has its own pan.
         let pan = isRhythm ? "--" : p.panpot == 7 ? "C" : p.panpot > 7 ? "L\(p.panpot - 7)" : "R\(7 - p.panpot)"
         draw(pan, in: cols.pan, font: font, color: active ? Palette.label : Palette.dimLabel, alignment: .center)
+    }
+
+    private func drawSC55Row(_ index: Int, in row: CGRect, compact: Bool, context: CGContext) {
+        let p = sc55Parts[index]
+        // Sixteen rows leave less height each, so the text fills more of it.
+        let font = UIFont.monospacedSystemFont(ofSize: min(compact ? 9 : 12, row.height * 0.7), weight: .semibold)
+        let cols = columns(for: row, compact: compact, noteWidth: ceil(Self.width(of: "000000000000", font: font)),
+                           panWidth: ceil(Self.width(of: "R63", font: font)), showsAlgorithm: false)
+        let active = p.level > 0.02
+
+        draw("P\(index + 1)", in: cols.label, font: font, color: active ? Palette.label : Palette.dimLabel, alignment: .left)
+        draw(p.instrument, in: cols.note, font: font, color: active ? Palette.value : Palette.dimLabel, alignment: .left)
+
+        let keys = cols.keyboard.insetBy(dx: 0, dy: max(1, row.height * 0.08))
+        drawKeyboard(in: keys, context: context)
+        let alpha = 0.4 + 0.6 * p.flash
+        // The engine keeps released keys until their last trace has ended; fade them with the level.
+        let released = Palette.keyHeld.withAlphaComponent(alpha * min(1, p.level * 4))
+        for note in p.releasedKeys { highlightKey(Self.nearestShown(note), in: keys, color: released, context: context) }
+        let held = Palette.keyLit.withAlphaComponent(alpha)
+        for note in p.heldKeys { highlightKey(Self.nearestShown(note), in: keys, color: held, context: context) }
+
+        drawMeter(level: p.level, peak: p.peak, in: cols.meter.insetBy(dx: 0, dy: row.height * 0.22), context: context)
+        let pan = p.pan == 0 ? "RND" : p.pan == 64 ? "C" : p.pan < 64 ? "L\(64 - p.pan)" : "R\(p.pan - 64)"
+        draw(pan, in: cols.pan, font: font, color: active ? Palette.label : Palette.dimLabel, alignment: .center)
+    }
+
+    /// The same key in the nearest octave of the keyboard: a module's range is wider.
+    private static func nearestShown(_ note: Int) -> Int {
+        let octave = min(octaves - 1, max(0, note / 12 - firstOctave - 1))
+        return 12 * (firstOctave + 1 + octave) + note % 12
     }
 
     private func drawPCMRow(in row: CGRect, compact: Bool, context: CGContext) {

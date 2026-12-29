@@ -6,9 +6,11 @@ NATIVE = ../../X68000 Shared/SC55Native
 .PHONY: all native
 all: native
 native:
-	@set -eu; dir=$$(mktemp -d); trap 'rm -f "$$dir/test" "$$dir/gs"; rmdir "$$dir"' EXIT; \
+	@set -eu; dir=$$(mktemp -d); trap 'rm -f "$$dir/test" "$$dir/parts" "$$dir/gs"; rmdir "$$dir"' EXIT; \
 	$(CXX) -std=c++14 -O1 $(SAN) -Wall -Wextra test_native.cpp "$(NATIVE)/"*.cpp -o "$$dir/test"; \
 	"$$dir/test"; \
+	$(CXX) -std=c++14 -O1 $(SAN) -Wall -Wextra test_parts.cpp "$(NATIVE)/ControlROM.cpp" -o "$$dir/parts"; \
+	"$$dir/parts"; \
 	if test -n "$(ROM_DIR)"; then \
 	    $(CXX) -std=c++14 -O2 -Wall -Wextra test_native_gs.cpp "$(NATIVE)/"*.cpp -o "$$dir/gs"; \
 	    "$$dir/gs" "$(ROM_DIR)"; \

@@ -32,6 +32,30 @@ typedef struct {
 } X68NativePanelState;
 
 bool X68Native_GetPanelState(X68NativePanelState *out);
+
+enum { X68NATIVE_PART_COUNT = 16 };
+/// What one part is playing.
+typedef struct {
+    /// Sounding keys: MIDI note n is bit n % 64 of keys[n / 64], with the key shifts of the
+    /// part and the unit (as received on a drum part). A released key stays until its sound
+    /// has ended.
+    uint64_t keys[2];
+    /// The sounding keys that are down or held by a pedal.
+    uint64_t heldKeys[2];
+    /// Notes started on this part since the synth was loaded or reset (wraps around).
+    uint32_t noteOns;
+    /// The part's bar on the front panel, 0..16, measured from its sound.
+    uint8_t level;
+    /// 0 = random, 1..127 (64 = centre).
+    uint8_t pan;
+    bool isRhythm;
+    /// NUL-terminated name of the instrument, or of the drum set on a drum part.
+    char instrumentName[13];
+} X68NativePartState;
+
+// The X68NATIVE_PART_COUNT parts as of the last panel update (every 8 ms of sound); may be
+// called from any thread. False (and `parts` untouched) when no synth is loaded.
+bool X68Native_GetParts(X68NativePartState *parts);
 #ifdef __cplusplus
 }
 #endif
