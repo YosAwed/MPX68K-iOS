@@ -85,6 +85,19 @@ enum iOSKeyMap {
         }
     }
 
+    // MARK: - 8BitDo Zero 2 in keyboard mode (position based)
+
+    /// The letters the Zero 2 types when turned on with R + START.
+    static func zero2Button(for usage: UIKeyboardHIDUsage) -> KeyboardPadButton? {
+        zero2Buttons[usage]
+    }
+
+    private static let zero2Buttons: [UIKeyboardHIDUsage: KeyboardPadButton] = [
+        .keyboardC: .up, .keyboardD: .down, .keyboardE: .left, .keyboardF: .right,
+        .keyboardG: .a, .keyboardJ: .b, .keyboardH: .x, .keyboardI: .y,
+        .keyboardK: .l, .keyboardM: .r, .keyboardO: .start, .keyboardN: .select,
+    ]
+
     // MARK: - Printable characters (character based)
 
     static func characterKey(for character: Character) -> CharacterKey? {
