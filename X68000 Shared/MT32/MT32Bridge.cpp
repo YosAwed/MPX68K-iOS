@@ -94,13 +94,17 @@ void readParts(Synth &synth, NoteCountingParser &parser, bool lateKeyShift, X68M
     Bit8u channels[X68MT32_PART_COUNT] = {};
     synth.readMemory(MT32EMU_MEMADDR(0x100000) + SYSTEM_CHAN_ASSIGN_START_OFF, sizeof(channels), channels);
     const Bit32u held = synth.getPartStates();
+    // A part whose channel is off (16) has no strike history.
+    static const Bit32u kNeverStruck[128] = {};
+    const Bit8u rhythmChannel = channels[kRhythmPart];
+    const Bit32u *rhythmStruck = rhythmChannel < 16 ? parser.struck[rhythmChannel] : kNeverStruck;
     for (Bit8u i = 0; i < X68MT32_PART_COUNT; ++i) {
         X68MT32PartState &part = parts[i];
         Bit8u keys[DEFAULT_MAX_PARTIALS], velocities[DEFAULT_MAX_PARTIALS];
         const Bit32u count = synth.getPlayingNotes(i, keys, velocities);
         const int shift = lateKeyShift && i != kRhythmPart ? int(patches[i].patch.keyShift) - 24 : 0;
         for (Bit32u n = 0; n < count; ++n) {
-            const int key = i == kRhythmPart ? rhythmNote(synth, parser.struck[channels[i] & 0x0F], keys[n]) : keys[n];
+            const int key = i == kRhythmPart ? rhythmNote(synth, rhythmStruck, keys[n]) : keys[n];
             const int note = std::min(127, std::max(0, key + shift));
             part.keys[note / 64] |= uint64_t(1) << (note % 64);
             part.velocity = std::max(part.velocity, velocities[n]);

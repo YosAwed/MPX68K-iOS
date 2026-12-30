@@ -19,6 +19,13 @@ final class AppDelegate: UIResponder, UIApplicationDelegate {
                                                object: nil, queue: .main) { [weak self] _ in
             self?.configureAudioSession()
         }
+        // The session is back to its defaults then: set it up before the audio unit is rebuilt.
+        NotificationCenter.default.addObserver(forName: AVAudioSession.mediaServicesWereResetNotification,
+                                               object: nil, queue: .main) { [weak self] _ in
+            self?.configureAudioSession {
+                NotificationCenter.default.post(name: AudioStream.sessionWasRebuilt, object: nil)
+            }
+        }
         SoundFontDownload.shared.reconnect()
         return true
     }
@@ -44,7 +51,7 @@ final class AppDelegate: UIResponder, UIApplicationDelegate {
     /// 起動中のメインスレッドを止めないよう、専用のシリアルキューで行う。
     private static let audioSessionQueue = DispatchQueue(label: "MPX68K.audioSession", qos: .userInitiated)
 
-    private func configureAudioSession() {
+    private func configureAudioSession(completion: (() -> Void)? = nil) {
         let background = GameScene.backgroundContinuationEnabled
         Self.audioSessionQueue.async {
             let session = AVAudioSession.sharedInstance()
@@ -63,6 +70,7 @@ final class AppDelegate: UIResponder, UIApplicationDelegate {
             } catch {
                 errorLog("Audio session setup failed: \(error)", category: .audio)
             }
+            if let completion { DispatchQueue.main.async(execute: completion) }
         }
     }
 }

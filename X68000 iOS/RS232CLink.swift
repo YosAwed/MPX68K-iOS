@@ -85,7 +85,9 @@ final class RS232CLink {
         guard state == .off else { return }
         state = .searching
         SCC_LinkSetTxNotify { RS232CLink.shared.scheduleDrain() }
+        let name = UIDevice.current.name    // main thread only
         queue.async {
+            self.displayName = name
             self.running = true
             self.startDiscovery()
         }
@@ -106,6 +108,7 @@ final class RS232CLink {
                 SCC_LinkSetConnected(0)
             }
         }
+        onStateChange?(.off)
     }
 
     private func publish(_ newState: State) {
@@ -119,7 +122,8 @@ final class RS232CLink {
 
     // MARK: - Discovery (link queue)
 
-    private var displayName: String { UIDevice.current.name }
+    /// This device's name as the other one sees it; set by start().
+    private var displayName = ""
 
     private func parameters() -> NWParameters {
         let tcp = NWProtocolTCP.Options()
