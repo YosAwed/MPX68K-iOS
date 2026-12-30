@@ -79,6 +79,15 @@ final class GameViewController: UIViewController {
             applyCyberStick()
         }
     }
+    /// Reads the letters an 8BitDo Zero 2 types in keyboard mode as joystick input.
+    /// A setting, because iOS does not tell its keys from a real keyboard's.
+    private static let zero2PadDefaultsKey = "ios_zero2_keyboard_pad"
+    private var usesZero2Pad = UserDefaults.standard.bool(forKey: GameViewController.zero2PadDefaultsKey) {
+        didSet {
+            UserDefaults.standard.set(usesZero2Pad, forKey: Self.zero2PadDefaultsKey)
+            gameScene?.joycontroller?.keyboardPad = []
+        }
+    }
     /// Last hinge angle in degrees while open (nil: no hinge).
     private var hingeDegrees: CGFloat?
     private var currentThrottle: UInt8 = 0x80
@@ -752,6 +761,13 @@ final class GameViewController: UIViewController {
         if usesCyberStick {
             children.append(cyberStickSettingsMenu())
         }
+        let zero2 = UIAction(title: "8BitDo Zero 2（キーボードモード）",
+                             subtitle: "R＋START で電源を入れて接続。オンの間は文字キーの一部が使えません",
+                             image: UIImage(systemName: "dpad"),
+                             state: usesZero2Pad ? .on : .off) { [weak self] _ in
+            self?.usesZero2Pad.toggle()
+        }
+        children.append(UIMenu(options: .displayInline, children: [zero2]))
         return UIMenu(title: usesCyberStick ? "ジョイスティック：CYBER STICK" : "ジョイスティック：標準",
                       image: UIImage(systemName: "gamecontroller"),
                       children: children)
@@ -1733,6 +1749,7 @@ final class GameViewController: UIViewController {
         // whenever this app is not the active foreground app.
         UIApplication.shared.isIdleTimerDisabled = false
         touchMouse?.cancelInput()
+        gameScene?.joycontroller?.keyboardPad = []
         gameScene?.applicationWillResignActive()
     }
 
@@ -1792,6 +1809,10 @@ final class GameViewController: UIViewController {
         guard let key = press.key else { return false }
         let usage = key.keyCode
 
+        if usesZero2Pad, let button = iOSKeyMap.zero2Button(for: usage) {
+            gameScene?.joycontroller?.keyboardPad.insert(button)
+            return true
+        }
         if iOSKeyMap.isShift(usage) {
             physicalShiftKeys.insert(usage)
             setX68Shift(true)
@@ -1826,6 +1847,11 @@ final class GameViewController: UIViewController {
     private func keyUp(_ press: UIPress) -> Bool {
         guard let usage = press.key?.keyCode else { return false }
 
+        // Whatever the setting is now, a key that went down as a pad button comes up as one.
+        if let button = iOSKeyMap.zero2Button(for: usage),
+           gameScene?.joycontroller?.keyboardPad.remove(button) != nil {
+            return true
+        }
         if iOSKeyMap.isShift(usage) {
             physicalShiftKeys.remove(usage)
             setX68Shift(!physicalShiftKeys.isEmpty)

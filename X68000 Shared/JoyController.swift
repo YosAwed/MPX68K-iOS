@@ -42,6 +42,28 @@ struct CyberStickInput: Equatable {
     }
 }
 
+/// The buttons of a small pad that connects as a keyboard, by the label printed on them.
+enum KeyboardPadButton: Hashable {
+    case up, down, left, right
+    case a, b, x, y, l, r, start, select
+}
+
+extension CyberStickInput {
+    init(keyboardPad: Set<KeyboardPadButton>) {
+        func axis(_ negative: KeyboardPadButton, _ positive: KeyboardPadButton) -> Float {
+            (keyboardPad.contains(positive) ? 1 : 0) - (keyboardPad.contains(negative) ? 1 : 0)
+        }
+        self.init(x: axis(.left, .right), y: axis(.up, .down))
+        let triggers: [(KeyboardPadButton, Button)] = [
+            (.a, .a), (.b, .b), (.x, .c), (.y, .d),
+            (.l, .e1), (.r, .e2), (.start, .start), (.select, .select),
+        ]
+        for (button, trigger) in triggers where keyboardPad.contains(button) {
+            buttons |= trigger.rawValue
+        }
+    }
+}
+
 /// The XE-1AJ's own switches and special modes (manual chapters 3 and 6), saved per device.
 struct CyberStickSettings: Equatable {
     /// Trigger A / B: the stick's rapid-fire switches (MANUAL, AUTO, HOLD).
@@ -150,6 +172,15 @@ class JoyController {
     var digitalTouch: UInt8 = 0 {
         didSet { sendDigitalInput() }
     }
+    /// Buttons held on a pad that connects as a keyboard (8BitDo Zero 2, R + START).
+    /// The mapping matches a game controller's: X / Y are rapid-fire A / B on the standard joystick.
+    var keyboardPad: Set<KeyboardPadButton> = [] {
+        didSet {
+            guard keyboardPad != oldValue else { return }
+            sendDigitalInput()
+            sendCyberInput()
+        }
+    }
     private weak var activeController: GCController?
     private var cyberGamepad = CyberStickInput()
     var cyberTouch = CyberStickInput() {
@@ -163,13 +194,14 @@ class JoyController {
 
     private func sendCyberInput() {
         guard X68000_Joystick_IsCyberStick(0) != 0 else { return }
-        let stick = cyberTouch.isDeflected ? cyberTouch : cyberGamepad
+        let keyboard = CyberStickInput(keyboardPad: keyboardPad)
+        let stick = cyberTouch.isDeflected ? cyberTouch : (keyboard.isDeflected ? keyboard : cyberGamepad)
         let settings = CyberStickSettings.current
         let y = settings.invertsStickY ? -stick.y : stick.y
         X68000_Joystick_SetCyberInput(0,
                                       CyberStickInput.axis(stick.x, gain: settings.stickGain),
                                       CyberStickInput.axis(y, gain: settings.stickGain),
-                                      cyberTouch.buttons | cyberGamepad.buttons)
+                                      cyberTouch.buttons | cyberGamepad.buttons | keyboard.buttons)
     }
 
     func joystickModeChanged() {
@@ -205,7 +237,7 @@ class JoyController {
     private func sendDigitalInput() {
         var bits = digitalTouch
         var rapid: UInt8 = 0
-        for input in digitalPads.values {
+        for input in Array(digitalPads.values) + [keyboardPadInput] {
             bits |= input.bits
             rapid |= input.rapid
         }
@@ -225,6 +257,24 @@ class JoyController {
         }
         joydata = bits | rapidBits
         X68000_Joystick_Set(0, joydata)
+    }
+
+    private var keyboardPadInput: DigitalInput {
+        var input = DigitalInput()
+        for button in keyboardPad {
+            switch button {
+            case .up: input.bits |= JOY_UP
+            case .down: input.bits |= JOY_DOWN
+            case .left: input.bits |= JOY_LEFT
+            case .right: input.bits |= JOY_RIGHT
+            case .a: input.bits |= JOY_TRG2
+            case .b, .l, .r: input.bits |= JOY_TRG1
+            case .x: input.rapid |= JOY_TRG2
+            case .y: input.rapid |= JOY_TRG1
+            case .start, .select: break     // CYBER STICK only
+            }
+        }
+        return input
     }
 
     // Sample held inputs on binding as well as on change. GameController doesn't
