@@ -13,7 +13,7 @@
 - Verify the toolchain first: `sh tools/check_ios_build_env.sh` (requires an iOS 27.1+ SDK; older SDKs lack the iPhone Duo APIs and the build stops with "cannot find 'UIArrangementViewController' in scope").
 - Open in Xcode: `open "MPX68K iOS.xcodeproj"` (scheme `MPX68K iOS`).
 - Debug build: `xcodebuild -project "MPX68K iOS.xcodeproj" -scheme "MPX68K iOS" -configuration Debug -destination 'generic/platform=iOS Simulator' build`.
-- Host-side core tests (no Xcode or ROMs needed): `make -C tests/core`, `make -C tests/core musashi`, `make -C tests/mt32`, `make -C tests/sc55`.
+- Host-side core tests (no Xcode or ROMs needed): `make -C tests/core`, `make -C tests/core musashi`, `make -C tests/mt32`, `make -C tests/sc55`, `make -C tests/soundfont`.
 - CI (`.github/workflows/build.yml`) runs the host tests, checks the generated project is fresh, and builds the iOS app when the runner has an iOS 27.1+ SDK (otherwise the build is skipped with a warning).
 
 ## Coding Style & Naming Conventions

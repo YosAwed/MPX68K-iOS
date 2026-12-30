@@ -74,6 +74,8 @@ To use an internal sound module, provide its ROM files in the same `MPX68K` fold
 
 Known SC-55 and MT-32 ROM sets are recognized by their contents, so the file names do not matter. The MIDI menu lets you choose External MIDI, Internal SC-55, or Internal MT-32. These ROM files are not included.
 
+If a module's ROMs are missing, MPX68K can play a **SoundFont** in its place. Choose that module in the MIDI menu, and the app offers to download the free MuseScore_General SoundFont (MIT license, about 216 MB; it is not bundled). You can also put your own SoundFont 2 (`.sf2`) file in the `MPX68K` folder, which then takes precedence. The substitution is per module: a module that has its ROMs always uses them. The sounds differ from the real modules, and timbres that a game defines itself on the MT-32 are replaced by preset ones.
+
 ### Main memory
 
 As on real hardware, the X68000 starts with the main memory size stored in SRAM (1 MB until changed). Programs such as MXDRV may report that memory is insufficient; set a larger size with `SWITCH.X` and reset.
@@ -124,6 +126,7 @@ make -C tests/core
 make -C tests/core musashi
 make -C tests/mt32
 make -C tests/sc55
+make -C tests/soundfont
 ```
 
 When `swiftc` is available, `make -C tests/core` also runs the synthetic XEiJ image checks. To run them alone, use `sh tests/xeijrom/run-host-tests.sh`.
@@ -140,6 +143,7 @@ One group of core tests (`test_scc_rs232c`) listens on loopback TCP. In sandboxe
 - `X68000 Shared/px68k/` — X68000 hardware emulation core and the Musashi MC68000 CPU core (`m68000/musashi/`).
 - `X68000 Shared/SC55Native/` — MPX68K’s native SC-55 / SC-155 / SC-55mkII sound engine.
 - `X68000 Shared/MT32/` — Munt `libmt32emu` internal MT-32 / CM-32L sound module.
+- `X68000 Shared/SoundFont/` — SoundFont synthesizer that stands in for a module without ROMs.
 - `c68k/` — reference M68000 CPU core used only by host tests (not compiled or linked into the app).
 - `tests/` — host-side tests for the emulator core and the internal MIDI modules.
 - `tools/` — project generator and test-disk sources (CPU speed, CRT modes, CYBER STICK, and more).
@@ -156,6 +160,7 @@ MPX68K is based on the px68k emulator and incorporates other upstream components
 - **C68K** by Stephane Dallongeville — MC68000 CPU emulator, GPL-2.0-or-later (see `LICENSES/GPL-2.0.txt`). Used only as a reference core in the host tests; not included in the app.
 - **fmgen** — FM/PSG sound implementation. Copyright (C) cisc 1998, 2003. Modified for px68k / MPX68K; see the [original terms (Japanese, EUC-JP)](X68000%20Shared/px68k/fmgen/readme.txt) and the [list of changes](X68000%20Shared/px68k/fmgen/MODIFICATIONS.md).
 - **[Munt libmt32emu](https://github.com/munt/munt)** — internal MT-32 / CM-32L sound module, LGPL-2.1-or-later (see `X68000 Shared/MT32/COPYING.LESSER.txt`).
+- **MuseScore_General** SoundFont — MIT, by S. Christian Collins, based on FluidR3 by Frank Wen and FluidR3Mono by Michael Cowgill. Not included; downloaded only on request. The notice is in `LICENSES/THIRD_PARTY_NOTICES.txt`.
 - **d68k**, **BSD host and file I/O code**, **AnalogJoystick**, and **SHA-1 (Micael Hildenborg)** — notices and license texts are in `LICENSES/THIRD_PARTY_NOTICES.txt`.
 
 This product includes software developed by NONAKA Kimihiro.

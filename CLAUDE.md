@@ -40,6 +40,7 @@ make -C tests/core
 make -C tests/core musashi
 make -C tests/mt32
 make -C tests/sc55
+make -C tests/soundfont
 ```
 The loopback TCP cases in `test_scc_rs232c` fail in sandboxes that forbid listening sockets. Treat that as an environment limit, not a regression.
 
@@ -87,6 +88,7 @@ The project keeps a shared core separated from the platform presentation layer:
 - **File Format Support**: .dim, .xdf, .2hd, .d88 (floppy), .hdf, .hdm, .hds (hard disk)
 - **ROMs and disks**: Live in the app's `Documents/MPX68K` folder on the device (see README "Set up ROMs and disk images"). They are never committed.
 - **ROM Loading**: Multi-path search for CGROM.DAT/IPLROM.DAT, plus the XEiJ unified ROM; MT-32 and SC-55 ROMs are recognised by content. Without CGROM.DAT, `X68000 iOS/GeneratedCGROM.swift` draws a CGROM-layout font from the system fonts (cached in Library/Caches); a real CGROM.DAT always wins. Without IPLROM.DAT, the ROM prompt can download Sharp's free-release IPL-ROM 1.0 (`SharpIPLROMDownload.swift`, `LZHArchive.swift`): plain HTTP to retropc.net (the only ATS exception), SHA-256 pinned on the extracted ROM, saved only after the user agrees to the bundled licence. Never bundle the ROM
+- **SoundFont fallback**: a module (SC-55 or MT-32) without usable ROMs is played by `X68000 Shared/SoundFont/` with a `.sf2` from `Documents/MPX68K`, or MuseScore_General downloaded on request (`X68000 iOS/SoundFontDownload.swift`, SHA-256 pinned). A module with its ROMs always uses them. Never bundle or commit a SoundFont
 
 ## Development Guidelines
 

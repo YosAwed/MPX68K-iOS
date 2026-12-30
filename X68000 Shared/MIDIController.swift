@@ -67,11 +67,25 @@ class MIDIController {
     /// X68000_GetMIDIActivity() when `activeInternalSynth` last changed: what was counted
     /// after that went to the current destination.
     private(set) var activityAtRouteChange = X68000_GetMIDIActivity()
-    var usesInternalSC55: Bool { activeInternalSynth == .sc55 }
-    var usesInternalMT32: Bool { activeInternalSynth == .mt32 }
+    /// The SoundFont that plays in place of `activeInternalSynth`, whose ROMs are missing
+    /// (iOS). nil: the module itself runs.
+    private(set) var substituteSoundFont: URL? {
+        didSet {
+            if substituteSoundFont != oldValue { activityAtRouteChange = X68000_GetMIDIActivity() }
+        }
+    }
+    /// The internal module that runs from its ROMs, so its LCD and parts can be shown.
+    var activeROMModule: InternalSynth? { substituteSoundFont == nil ? activeInternalSynth : nil }
+    var usesInternalSC55: Bool { activeROMModule == .sc55 }
+    var usesInternalMT32: Bool { activeROMModule == .mt32 }
+    /// The MT-32 and the SoundFont synthesizer take a SysEx only as a whole.
+    private var needsWholeSysEx: Bool { activeInternalSynth != nil && !usesInternalSC55 }
 
     /// The running internal module, if MIDI is routed to one.
     var activeSynthesizer: InternalMIDISynthesizer? {
+        #if os(iOS)
+        if activeInternalSynth != nil, substituteSoundFont != nil { return SoundFontSynthesizer.shared }
+        #endif
         switch activeInternalSynth {
         case .sc55: return SC55Synthesizer.shared
         case .mt32: return MT32Synthesizer.shared
@@ -123,10 +137,25 @@ class MIDIController {
     private enum LoadedROMs {
         case sc55([Data])
         case mt32(MT32ROMSet)
+        #if os(iOS)
+        case soundFont(URL, InternalSynth)
+        #endif
 
         var kind: InternalSynth {
-            if case .sc55 = self { return .sc55 }
-            return .mt32
+            switch self {
+            case .sc55: return .sc55
+            case .mt32: return .mt32
+            #if os(iOS)
+            case .soundFont(_, let kind): return kind
+            #endif
+            }
+        }
+
+        var soundFont: URL? {
+            #if os(iOS)
+            if case .soundFont(let url, _) = self { return url }
+            #endif
+            return nil
         }
     }
 
@@ -206,10 +235,20 @@ class MIDIController {
                     self.sendEventImmediate([0xB0 | channel, 120, 0])
                 }
             }
+            self.substituteSoundFont = error == nil ? roms.soundFont : nil
             self.activeInternalSynth = error == nil ? kind : nil
             completion(error)
         }
+        #if os(iOS)
+        if case .soundFont = roms {} else { SoundFontSynthesizer.shared.stop() }
+        #endif
         switch roms {
+        #if os(iOS)
+        case .soundFont(let file, let module):
+            SC55Synthesizer.shared.stop()
+            MT32Synthesizer.shared.stop()
+            SoundFontSynthesizer.shared.start(file: file, as: module, completion: finish)
+        #endif
         case .sc55(let data):
             MT32Synthesizer.shared.stop()
             SC55Synthesizer.shared.start(roms: data, completion: finish)
@@ -235,12 +274,14 @@ class MIDIController {
     // MARK: - iOS: internal module ROMs in Documents/MPX68K
     //
     // On iOS the ROMs live next to IPLROM.DAT in the app's Documents/MPX68K folder
-    // instead of a user-chosen folder. They are optional: without them (or if they
-    // fail to load) MIDI simply goes to external CoreMIDI destinations, silently.
+    // instead of a user-chosen folder. They are optional: a module without them (or
+    // whose ROMs fail to load) is replaced by a SoundFont if there is one, otherwise MIDI
+    // goes to external CoreMIDI destinations, silently.
 
     /// What the user chose in the MIDI menu.
     enum IOSMIDIOutput: String {
-        /// Not chosen yet: SC-55 if its ROMs are present, else MT-32, else external.
+        /// Not chosen yet: SC-55 if its ROMs are present, else MT-32, else a SoundFont
+        /// as the SC-55, else external.
         case automatic
         case sc55
         case mt32
@@ -285,11 +326,40 @@ class MIDIController {
         kind == .sc55 ? hasSC55ROMsInLibrary : hasMT32ROMsInLibrary
     }
 
-    /// Applies `iOSMIDIOutput`: starts the chosen internal module if its ROMs load,
-    /// otherwise uses external MIDI. Never shows an error: a missing or broken ROM set
-    /// only logs and falls back. `completion(true)` means the requested internal module
-    /// (or, for `.automatic`, any internal module) is now active. Call on the main queue.
-    func applyIOSMIDIOutput(completion: ((Bool) -> Void)? = nil) {
+    /// The module to switch to once the SoundFont it needs has been downloaded. Kept in
+    /// UserDefaults: the download can finish after the app was closed.
+    static var pendingSoundFontChoice: InternalSynth? {
+        get { UserDefaults.standard.string(forKey: "ios_soundfont_pending").flatMap(InternalSynth.init) }
+        set { UserDefaults.standard.set(newValue?.rawValue, forKey: "ios_soundfont_pending") }
+    }
+
+    static func applyPendingSoundFontChoice() {
+        guard let kind = pendingSoundFontChoice else { return }
+        let output: IOSMIDIOutput = kind == .sc55 ? .sc55 : .mt32
+        UserDefaults.standard.set(output.rawValue, forKey: iOSMIDIOutputKey)
+        pendingSoundFontChoice = nil
+    }
+
+    /// Whether the folder seems to hold ROMs of the module, even if they can't be used.
+    private static func hasROMCandidates(for kind: InternalSynth, in folder: URL) -> Bool {
+        let names = ((try? FileManager.default.contentsOfDirectory(atPath: folder.path)) ?? []).map { $0.lowercased() }
+        let marks = kind == .sc55 ? ["sc55", "sc-55", "sc155"] : ["mt32", "mt-32", "cm32", "cm-32"]
+        return names.contains { name in !name.hasSuffix(".sf2") && marks.contains { name.contains($0) } }
+    }
+
+    /// What applyIOSMIDIOutput ended up with.
+    enum IOSMIDIResult {
+        case rom
+        /// A SoundFont plays instead of the module. `romsUnusable`: there are ROM files,
+        /// but they couldn't be used.
+        case soundFont(romsUnusable: Bool)
+        case external
+    }
+
+    /// Applies `iOSMIDIOutput`: starts the chosen internal module from its ROMs, else with
+    /// a SoundFont, else uses external MIDI. Never shows an error: a missing or broken ROM
+    /// set only logs and falls back. Call on the main queue.
+    func applyIOSMIDIOutput(completion: ((IOSMIDIResult) -> Void)? = nil) {
         let choice = iOSMIDIOutput
         let candidates: [InternalSynth]
         switch choice {
@@ -301,7 +371,7 @@ class MIDIController {
         guard !candidates.isEmpty, let folder = Self.romLibraryFolder else {
             // Also cancels a ROM load still in flight.
             useExternalMIDI()
-            completion?(false)
+            completion?(.external)
             return
         }
         configurationGeneration += 1
@@ -322,24 +392,42 @@ class MIDIController {
             }
             let result = loaded
             let failureSummary = failures.joined(separator: "; ")
+            let substitute = SoundFontLibrary.installed(in: folder).map { LoadedROMs.soundFont($0, candidates[0]) }
+            let romsUnusable = Self.hasROMCandidates(for: candidates[0], in: folder)
             DispatchQueue.main.async {
                 guard let self, self.configurationGeneration == generation else { return }
-                guard let loaded = result else {
-                    if !failureSummary.isEmpty {
-                        warningLog("Internal MIDI ROMs not usable, using external MIDI: \(failureSummary)", category: .audio)
+                if result == nil, !failureSummary.isEmpty {
+                    warningLog("Internal MIDI ROMs not usable: \(failureSummary)", category: .audio)
+                }
+                let startSubstitute = { [weak self] in
+                    guard let self, let substitute else {
+                        self?.useExternalMIDI()
+                        completion?(.external)
+                        return
                     }
-                    self.useExternalMIDI()
-                    completion?(false)
+                    self.startInternalSynth(roms: substitute) { [weak self] error in
+                        if let error {
+                            warningLog("SoundFont unavailable, using external MIDI: \(error.localizedDescription)", category: .audio)
+                            self?.useExternalMIDI()
+                            completion?(.external)
+                        } else {
+                            infoLog("SoundFont enabled in place of the \(substitute.kind.displayName)", category: .audio)
+                            completion?(.soundFont(romsUnusable: romsUnusable))
+                        }
+                    }
+                }
+                guard let loaded = result else {
+                    startSubstitute()
                     return
                 }
-                self.startInternalSynth(roms: loaded) { [weak self] error in
+                self.startInternalSynth(roms: loaded) { error in
                     if let error {
-                        warningLog("\(loaded.kind.displayName) unavailable, using external MIDI: \(error.localizedDescription)", category: .audio)
-                        self?.useExternalMIDI()
+                        warningLog("\(loaded.kind.displayName) unavailable: \(error.localizedDescription)", category: .audio)
+                        startSubstitute()
                     } else {
                         infoLog("Internal \(loaded.kind.displayName) enabled (Documents/MPX68K)", category: .audio)
+                        completion?(.rom)
                     }
-                    completion?(error == nil)
                 }
             }
         }
@@ -350,8 +438,12 @@ class MIDIController {
         configurationGeneration += 1
         clearPendingMIDI()
         activeInternalSynth = nil
+        substituteSoundFont = nil
         SC55Synthesizer.shared.stop()
         MT32Synthesizer.shared.stop()
+        #if os(iOS)
+        SoundFontSynthesizer.shared.stop()
+        #endif
         for kind in InternalSynth.allCases {
             UserDefaults.standard.set(false, forKey: enabledKey(kind))
         }
@@ -412,6 +504,9 @@ class MIDIController {
     func setInternalSynthPaused(_ paused: Bool) {
         SC55Synthesizer.shared.setPaused(paused)
         MT32Synthesizer.shared.setPaused(paused)
+        #if os(iOS)
+        SoundFontSynthesizer.shared.setPaused(paused)
+        #endif
     }
 
     private func reportInternalSynthError(_ kind: InternalSynth, _ error: Error) {
@@ -465,6 +560,10 @@ class MIDIController {
             self?.reportInternalSynthError(.mt32, MT32Synthesizer.failure(message))
         }
         #if os(iOS)
+        SoundFontSynthesizer.shared.onFailure = { [weak self] message in
+            self?.useExternalMIDI()
+            errorLog("SoundFont: \(message)", category: .audio)
+        }
         DispatchQueue.main.async { [weak self] in
             self?.applyIOSMIDIOutput()
         }
@@ -482,6 +581,9 @@ class MIDIController {
     deinit {
         SC55Synthesizer.shared.stop()
         MT32Synthesizer.shared.stop()
+        #if os(iOS)
+        SoundFontSynthesizer.shared.stop()
+        #endif
         if outPortRef2 != 0 {
             MIDIPortDispose( outPortRef2 )
             outPortRef2 = 0
@@ -600,18 +702,18 @@ class MIDIController {
                 sendEvent([byte])
                 return
             }
-            // Only the UART flushes fragments. An empty MT-32 buffer here
+            // Only the UART flushes fragments. An empty buffer for the other modules
             // means that the current dump exceeded the queue limit.
-            if usesInternalMT32 && sysExBuffer.bytes.isEmpty && (byte < 0x80 || byte == 0xF7) {
+            if needsWholeSysEx && sysExBuffer.bytes.isEmpty && (byte < 0x80 || byte == 0xF7) {
                 if byte == 0xF7 { inSysEx = false }
                 return
             }
             if byte < 0x80 {
                 // Reserve the last byte for F7. A malformed dump must not
                 // exhaust memory or stop the module when the queue rejects it.
-                if usesInternalMT32 && sysExBuffer.bytes.count >= SC55MIDIEventQueue.byteLimit - 1 {
+                if needsWholeSysEx && sysExBuffer.bytes.count >= SC55MIDIEventQueue.byteLimit - 1 {
                     sysExBuffer = TimedSysExBuffer()
-                    warningLog("MT-32 SysEx exceeds the MIDI queue limit, message discarded", category: .audio)
+                    warningLog("SysEx exceeds the MIDI queue limit, message discarded", category: .audio)
                     return
                 }
                 sysExBuffer.append(byte, at: currentByteOffset)

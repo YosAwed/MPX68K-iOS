@@ -151,3 +151,14 @@ provenance of the third-party code vendored in this repository.
   `config.h` is written by hand in place of the CMake-generated one.
   `X68000 Shared/MT32/MT32Bridge.cpp` is MPX68K's own headless adapter.
 - No Roland ROMs are included.
+
+## MuseScore_General SoundFont — substitute for missing SC-55 / MT-32 ROMs
+
+- **Source**: <https://ftp.osuosl.org/pub/musescore/soundfont/MuseScore_General/>
+- **Authors**: S. Christian Collins; based on FluidR3Mono by Michael Cowgill and
+  FluidR3 by Frank Wen. Temple blocks by Ethan Winer, drumline cymbals by
+  Michael Schorsch.
+- **License**: MIT. Full text is in `LICENSES/THIRD_PARTY_NOTICES.txt`.
+- **Use**: Not included in the repository or the app. The app downloads it,
+  unmodified, only when the user asks for it. The synthesizer that plays it
+  (`X68000 Shared/SoundFont/`) is MPX68K's own code.

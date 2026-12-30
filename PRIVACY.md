@@ -1,6 +1,6 @@
 # MPX68K Privacy Policy
 
-Effective date: December 24, 2026
+Effective date: December 30, 2026
 
 MPX68K is a macOS X68000 emulator developed by Yoshiharu "Awed" DEWA. This policy explains how MPX68K handles information.
 
@@ -19,6 +19,10 @@ MPX68K can access documents in iCloud Drive when the user chooses to use that fe
 ## Optional IPL-ROM download
 
 If `IPLROM.DAT` is not installed, MPX68K offers an optional, user-initiated download of Sharp's freely released X68000 EXPERT IPL-ROM 1.0 archive (`X68BIOSE.LZH`) from `retropc.net` over HTTP. MPX68K sends only a standard HTTP request with no personal data, verifies both the ROM and license text against fixed SHA-256 digests, and saves them locally only after you accept the license. Standard network access logs on `retropc.net` are governed by that site's own practices.
+
+## Optional SoundFont download
+
+If the ROMs of an internal MIDI sound module are not installed, MPX68K for iOS offers an optional, user-initiated download of the free MuseScore_General SoundFont from `ftp.osuosl.org` over HTTPS. MPX68K sends only a standard HTTP request with no personal data, verifies the file against a fixed SHA-256 digest, and saves it locally. Standard network access logs on that server are governed by its operator's own practices.
 
 ## Diagnostics and support
 
@@ -44,7 +48,7 @@ For privacy questions, contact Yoshiharu "Awed" DEWA at [yosawed@mac.com](mailto
 
 # MPX68K プライバシーポリシー
 
-施行日：2026年12月24日
+施行日：2026年12月30日
 
 MPX68Kは、Yoshiharu "Awed" DEWAが開発するmacOS向けX68000エミュレータです。本ポリシーでは、MPX68Kにおける情報の取り扱いについて説明します。
 
@@ -63,6 +67,10 @@ MPX68Kは、ユーザーが選択した場合にiCloud Drive内の書類へア�
 ## オプションの IPL-ROM ダウンロード
 
 `IPLROM.DAT` が未導入の場合、MPX68K はユーザーの明示的な操作により、シャープが無償公開した X68000 EXPERT IPL-ROM 1.0 のアーカイブ（`X68BIOSE.LZH`）を `retropc.net` から HTTP でダウンロードする選択肢を提供します。送信されるのは通常の HTTP リクエストのみで個人データは含まれず、取得した ROM と許諾文を固定の SHA-256 で照合し、利用者が許諾条件に同意した場合にのみローカルへ保存します。`retropc.net` 側のアクセスログ等の取り扱いは同サイトの運用に従います。
+
+## オプションの SoundFont ダウンロード
+
+内蔵 MIDI 音源の ROM が未導入の場合、MPX68K for iOS はユーザーの明示的な操作により、フリーの SoundFont「MuseScore_General」を `ftp.osuosl.org` から HTTPS でダウンロードする選択肢を提供します。送信されるのは通常の HTTP リクエストのみで個人データは含まれず、取得したファイルは固定の SHA-256 で照合してローカルに保存します。サーバー側のアクセスログ等の取り扱いは運営者の運用に従います。
 
 ## 診断情報とサポート
 

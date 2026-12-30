@@ -157,6 +157,7 @@ tests/core/_test_image.d88
 *.[hH][dD][mM]
 *.[hH][dD][fF]
 *.[hH][dD][sS]
+*.[sS][fF]2
 # Allow only these self-booting test disks built from our assembly sources.
 !/tools/cpu-speed-test/cpuspeedtest.xdf
 !/tools/crt-mode-test/crtmodetest.xdf
