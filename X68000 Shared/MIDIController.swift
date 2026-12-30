@@ -333,11 +333,13 @@ class MIDIController {
         set { UserDefaults.standard.set(newValue?.rawValue, forKey: "ios_soundfont_pending") }
     }
 
-    static func applyPendingSoundFontChoice() {
-        guard let kind = pendingSoundFontChoice else { return }
+    /// False if no choice was waiting.
+    static func applyPendingSoundFontChoice() -> Bool {
+        guard let kind = pendingSoundFontChoice else { return false }
         let output: IOSMIDIOutput = kind == .sc55 ? .sc55 : .mt32
         UserDefaults.standard.set(output.rawValue, forKey: iOSMIDIOutputKey)
         pendingSoundFontChoice = nil
+        return true
     }
 
     /// Whether the folder seems to hold ROMs of the module, even if they can't be used.
@@ -360,6 +362,11 @@ class MIDIController {
     /// a SoundFont, else uses external MIDI. Never shows an error: a missing or broken ROM
     /// set only logs and falls back. Call on the main queue.
     func applyIOSMIDIOutput(completion: ((IOSMIDIResult) -> Void)? = nil) {
+        applyIOSMIDIOutput(skipping: nil, completion: completion)
+    }
+
+    /// `skipping`: a module whose ROMs could be read but didn't start.
+    private func applyIOSMIDIOutput(skipping failed: InternalSynth?, completion: ((IOSMIDIResult) -> Void)?) {
         let choice = iOSMIDIOutput
         let candidates: [InternalSynth]
         switch choice {
@@ -380,7 +387,7 @@ class MIDIController {
         DispatchQueue.global(qos: .userInitiated).async { [weak self] in
             var failures: [String] = []
             var loaded: LoadedROMs?
-            for kind in candidates {
+            for kind in candidates where kind != failed {
                 // Automatic mode only considers modules whose ROMs are present at all.
                 if choice == .automatic && kind == .sc55 && !Self.hasSC55ROMsInLibrary { continue }
                 do {
@@ -420,10 +427,15 @@ class MIDIController {
                     startSubstitute()
                     return
                 }
-                self.startInternalSynth(roms: loaded) { error in
+                self.startInternalSynth(roms: loaded) { [weak self] error in
                     if let error {
                         warningLog("\(loaded.kind.displayName) unavailable: \(error.localizedDescription)", category: .audio)
-                        startSubstitute()
+                        if choice == .automatic, failed == nil, loaded.kind == .sc55 {
+                            // The MT-32 may have ROMs that work: they come before a SoundFont.
+                            self?.applyIOSMIDIOutput(skipping: .sc55, completion: completion)
+                        } else {
+                            startSubstitute()
+                        }
                     } else {
                         infoLog("Internal \(loaded.kind.displayName) enabled (Documents/MPX68K)", category: .audio)
                         completion?(.rom)

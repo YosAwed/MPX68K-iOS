@@ -23,23 +23,28 @@ def name(text):
     return text.encode("ascii").ljust(20, b"\0")
 
 
-def soundfont():
+def soundfont(wide=None, zones=500):
+    """wide: index of a preset with `zones` zones, each of an instrument with as many."""
     smpl = b""
     shdr = phdr = pbag = pgen = inst = ibag = igen = b""
+    bags = 0
     for i, (bank, program, period) in enumerate(PRESETS):
+        copies = zones if i == wide else 1
         start = len(smpl) // 2
         count = period * 20
         smpl += b"".join(struct.pack("<h", round(12000 * math.sin(2 * math.pi * n / period)))
                          for n in range(count)) + b"\0\0" * 46
         shdr += name(f"s{i}") + struct.pack("<IIIIIBbHH", start, start + count, start + period * 2,
                                             start + period * 18, 44100, 60, 0, 0, 1)
-        phdr += name(f"p{bank}-{program}") + struct.pack("<HHHIII", program, bank, i, 0, 0, 0)
-        pbag += struct.pack("<HH", i, 0)
-        pgen += struct.pack("<HH", 41, i)              # instrument
-        inst += name(f"i{i}") + struct.pack("<H", i)
-        ibag += struct.pack("<HH", i * 2, 0)
-        igen += struct.pack("<HHHH", 54, 1, 53, i)     # loop, sampleID
-    n = len(PRESETS)
+        phdr += name(f"p{bank}-{program}") + struct.pack("<HHHIII", program, bank, bags, 0, 0, 0)
+        inst += name(f"i{i}") + struct.pack("<H", bags)
+        for bag in range(bags, bags + copies):
+            pbag += struct.pack("<HH", bag, 0)
+            pgen += struct.pack("<HH", 41, i)          # instrument
+            ibag += struct.pack("<HH", bag * 2, 0)
+            igen += struct.pack("<HHHH", 54, 1, 53, i) # loop, sampleID
+        bags += copies
+    n = bags
     phdr += name("EOP") + struct.pack("<HHHIII", 0, 0, n, 0, 0, 0)
     pbag += struct.pack("<HH", n, 0)
     pgen += struct.pack("<HH", 0, 0)
@@ -60,3 +65,5 @@ def soundfont():
 if __name__ == "__main__":
     with open(sys.argv[1], "wb") as out:
         out.write(soundfont())
+    with open(sys.argv[1] + ".wide", "wb") as out:
+        out.write(soundfont(wide=1))

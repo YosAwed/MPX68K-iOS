@@ -2,6 +2,7 @@
 // are sine waves of different pitches. No ROMs or real SoundFonts needed.
 #include "../../X68000 Shared/SoundFont/SoundFontEngine.h"
 
+#include <algorithm>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
@@ -233,6 +234,44 @@ static void files() {
     CHECK(!X68SF_IsUsable(other.c_str()), "empty file");
     write(Bytes(good.begin(), good.end() - 100));
     CHECK(!X68SF_IsUsable(other.c_str()), "truncated file");
+    // Changes every record of a table in the file.
+    auto edit = [&](const char *tag, size_t record, void (*change)(uint8_t *)) {
+        Bytes b = good;
+        auto at = std::search(b.begin(), b.end(), tag, tag + 4);
+        if (at == b.end()) { CHECK(false, "no %s", tag); return; }
+        const size_t from = size_t(at - b.begin()) + 8, size = b[from - 4] | size_t(b[from - 3]) << 8;
+        for (size_t i = 0; i + record <= size; i += record) change(&b[from + i]);
+        write(b);
+    };
+    // Samples without a length: nothing can sound, so the file must not count as usable.
+    edit("shdr", 46, [](uint8_t *p) { std::copy(p + 20, p + 24, p + 24); });
+    CHECK(!X68SF_IsUsable(other.c_str()), "file without a playable region");
+    // Tremolo far outside the SoundFont range (generator 13 instead of 54) in both directions.
+    for (int sign : {0, 1}) {
+        if (sign) edit("igen", 4, [](uint8_t *p) { if (p[0] == 54) { p[0] = 13; p[2] = 0xFF; p[3] = 0x7F; } });
+        else edit("igen", 4, [](uint8_t *p) { if (p[0] == 54) { p[0] = 13; p[2] = 0; p[3] = 0x80; } });
+        X68SoundFont *sf = X68SF_Open(other.c_str(), X68SF_MODE_GS, kRate);
+        CHECK(sf, "tremolo file");
+        if (!sf) continue;
+        const uint8_t on[3] = {0x90, 36, 127}; // low, so that the short sample lasts
+        X68SF_Send(sf, on, 3);
+        std::vector<float> l(9600), r(9600);
+        X68SF_Render(sf, l.data(), r.data(), l.size());
+        bool finite = true;
+        for (float x : l) finite = finite && std::isfinite(x);
+        CHECK(finite, "tremolo %d: not finite", sign);
+        X68SF_Close(sf);
+    }
+    // A preset that expands to 250000 regions stays silent; the others still play.
+    if (X68SoundFont *sf = X68SF_Open((path + ".wide").c_str(), X68SF_MODE_GS, kRate)) {
+        for (int program : {1, 0}) {
+            const uint8_t pc[2] = {0xC0, uint8_t(program)}, on[3] = {0x90, 60, 100};
+            X68SF_Send(sf, pc, 2);
+            X68SF_Send(sf, on, 3);
+            CHECK(X68SF_ActiveVoices(sf) == (program ? 0 : 1), "program %d: %d voices", program, X68SF_ActiveVoices(sf));
+        }
+        X68SF_Close(sf);
+    } else CHECK(false, "wide file");
     // Damaged files must never read out of bounds (checked by the sanitizers).
     srand(1);
     const size_t tables = good.size() - 1600;

@@ -1216,10 +1216,11 @@ final class GameViewController: UIViewController {
         present(alert, animated: true)
     }
 
-    private func soundFontDownloadFinished(_ result: Result<URL, Error>) {
+    private func soundFontDownloadFinished(_ result: Result<Bool, Error>) {
         switch result {
-        case .success:
-            // The download has stored the choice that was waiting for it.
+        case .success(false):
+            break // The user chose another output meanwhile: restarting it would cut its sound.
+        case .success(true):
             gameScene?.midiOutputController.applyIOSMIDIOutput { [weak self] _ in
                 guard let midi = self?.gameScene?.midiOutputController, midi.substituteSoundFont != nil,
                       let kind = midi.activeInternalSynth else { return }

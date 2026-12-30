@@ -53,11 +53,21 @@ final class SoundFontDownload: NSObject, URLSessionDownloadDelegate {
     /// 0...1 while downloading, nil otherwise.
     private(set) var progress: Double?
     /// Called once per download on the main queue. Not called when the user cancels.
-    var onFinish: ((Result<URL, Error>) -> Void)?
+    /// Success tells whether the MIDI output changed to the choice waiting for the download.
+    var onFinish: ((Result<Bool, Error>) -> Void)?
     /// From the app delegate when the system relaunches the app for this session.
     var backgroundCompletion: (() -> Void)?
 
     private var task: URLSessionDownloadTask?
+    /// Downloads the user cancelled. Their file may already be on its way to be installed.
+    /// Also read on the session's queue, hence the lock.
+    private var cancelledTasks: Set<Int> = []
+    private let cancelledLock = NSLock()
+    private func isCancelled(_ task: URLSessionTask) -> Bool {
+        cancelledLock.lock()
+        defer { cancelledLock.unlock() }
+        return cancelledTasks.contains(task.taskIdentifier)
+    }
     private lazy var session: URLSession = {
         let configuration = URLSessionConfiguration.background(withIdentifier: Self.sessionIdentifier)
         configuration.isDiscretionary = false
@@ -107,7 +117,11 @@ final class SoundFontDownload: NSObject, URLSessionDownloadDelegate {
         let cancelled = task
         task = nil
         progress = nil
-        cancelled?.cancel { data in Self.saveResumeData(data) }
+        guard let cancelled else { return }
+        cancelledLock.lock()
+        cancelledTasks.insert(cancelled.taskIdentifier)
+        cancelledLock.unlock()
+        cancelled.cancel { data in Self.saveResumeData(data) }
     }
 
     private static func saveResumeData(_ data: Data?) {
@@ -120,11 +134,12 @@ final class SoundFontDownload: NSObject, URLSessionDownloadDelegate {
     private func finish(_ finished: URLSessionTask, _ result: Result<URL, Error>) {
         DispatchQueue.main.async {
             // After a relaunch the result can arrive before reconnect() has found the task.
-            guard self.task == nil || self.task?.taskIdentifier == finished.taskIdentifier else { return }
+            guard !self.isCancelled(finished),
+                  self.task == nil || self.task?.taskIdentifier == finished.taskIdentifier else { return }
             self.task = nil
             self.progress = nil
-            if case .success = result { MIDIController.applyPendingSoundFontChoice() }
-            self.onFinish?(result)
+            let outcome = result.map { _ in MIDIController.applyPendingSoundFontChoice() }
+            self.onFinish?(outcome)
         }
     }
 
@@ -145,7 +160,7 @@ final class SoundFontDownload: NSObject, URLSessionDownloadDelegate {
                 throw Failure.http(http.statusCode)
             }
             guard let folder = MIDIController.romLibraryFolder else { throw Failure.cannotSave("Documents") }
-            return try Self.install(location, in: folder)
+            return try Self.install(location, in: folder) { self.isCancelled(downloadTask) }
         }
         finish(downloadTask, result)
     }
@@ -167,8 +182,10 @@ final class SoundFontDownload: NSObject, URLSessionDownloadDelegate {
     // MARK: Installing
 
     /// Checks the downloaded file and moves it into the library folder.
-    static func install(_ file: URL, in folder: URL, sha256 expected: String = sha256) throws -> URL {
+    static func install(_ file: URL, in folder: URL, sha256 expected: String = sha256,
+                        isCancelled: () -> Bool = { false }) throws -> URL {
         guard try digest(of: file) == expected else { throw Failure.mismatch }
+        if isCancelled() { throw CancellationError() } // finish() drops the result
         let files = FileManager.default
         var destination = folder.appendingPathComponent(SoundFontLibrary.filename)
         do {

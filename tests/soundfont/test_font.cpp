@@ -103,6 +103,7 @@ int main(int argc, char **argv) {
             if (level < 0.003f) { silent++; printf("%s program %d (%d/%d): peak %.4f\n", mode ? "MT-32" : "GS", p, bank, program, level); }
         }
         for (int key = 35; key <= 75; key++) {
+            X68SF_Reset(sf); // An earlier drum must not hide a silent one.
             send(sf, 0x99, key, 100);
             if (peak(render(sf, 0.3)) < 0.003f) { silent++; printf("%s drum %d is silent\n", mode ? "MT-32" : "GS", key); }
         }

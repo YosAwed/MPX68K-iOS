@@ -93,13 +93,18 @@ struct Preset {
 
 // MARK: - File
 
+// A preset multiplies its zones by its instruments' zones, so a tiny damaged file could
+// ask for gigabytes. MuseScore_General reads up to 630 zones for a preset, has 10673
+// regions in all, and up to 12 modulators in a region.
+constexpr size_t kMaxPresetZones = 4096, kMaxFileRegions = 32768, kMaxZoneModulators = 32;
+
 class File {
 public:
     std::vector<Preset> presets;
 
     static std::unique_ptr<File> open(const char *path) {
         std::unique_ptr<File> f(new File);
-        return f->map(path) && f->parse() ? std::move(f) : nullptr;
+        return f->map(path) && f->parse() && f->playable() ? std::move(f) : nullptr;
     }
     ~File() { if (data) munmap(const_cast<uint8_t *>(data), size); }
 
@@ -111,12 +116,16 @@ public:
 
     int16_t sample(uint32_t i) const { return int16_t(le16(smpl.p + size_t(i) * 2)); }
 
-    /// The preset's zones combined with its instruments' zones, built on first use.
+    /// The preset's zones combined with its instruments' zones, built on first use. Empty
+    /// (silent) if that goes over the limits.
     const std::vector<Region> &regions(int preset) {
         auto found = cache.find(preset);
         if (found != cache.end()) return found->second;
         std::vector<Region> &out = cache[preset];
-        build(presets[size_t(preset)], out);
+        size_t budget = kMaxPresetZones;
+        if (!build(presets[size_t(preset)], out, budget) || cachedRegions + out.size() > kMaxFileRegions)
+            std::vector<Region>().swap(out);
+        cachedRegions += out.size();
         // Start reading the samples now rather than when the audio needs them.
         const size_t page = size_t(sysconf(_SC_PAGESIZE));
         for (const Region &r : out) {
@@ -134,6 +143,7 @@ private:
     size_t size = 0;
     Table smpl, phdr, pbag, pmod, pgen, inst, ibag, imod, igen, shdr;
     std::map<int, std::vector<Region>> cache;
+    size_t cachedRegions = 0;
 
     File() = default;
 
@@ -194,6 +204,20 @@ private:
         return !presets.empty();
     }
 
+    /// Whether any preset can sound. A file without one must not hide a working SoundFont.
+    bool playable() {
+        size_t total = kMaxFileRegions;
+        for (const Preset &p : presets) {
+            std::vector<Region> out;
+            const size_t limit = std::min(total, kMaxPresetZones);
+            size_t budget = limit;
+            if (build(p, out, budget) && !out.empty()) return true;
+            total -= limit - budget;
+            if (!total) return false;
+        }
+        return false;
+    }
+
     struct Zone {
         Range key, velocity;
         Generators set;            // values of the generators in `present`
@@ -233,7 +257,7 @@ private:
         }
         std::vector<Modulator> own;
         if (mEnd <= mods.count)
-            for (; m < mEnd; m++) {
+            for (; m < mEnd && own.size() < kMaxZoneModulators; m++) {
                 const uint8_t *p = mods.p + m * 10;
                 own.push_back({le16(p), le16(p + 2), le16(p + 6), le16(p + 8), int16_t(le16(p + 4))});
             }
@@ -255,11 +279,19 @@ private:
         return out;
     }
 
-    void build(const Preset &preset, std::vector<Region> &out) {
+    /// False once it has read more zones than `budget`, which it counts down.
+    bool build(const Preset &preset, std::vector<Region> &out, size_t &budget) {
+        auto spend = [&](size_t zones) {
+            const bool ok = zones <= budget;
+            budget = ok ? budget - zones : 0;
+            return ok;
+        };
+        if (!spend(preset.bagEnd - preset.bag)) return false;
         for (const Zone &pz : zones(pbag, pgen, pmod, preset.bag, preset.bagEnd, gInstrument)) {
             if (uint32_t(pz.target) + 1 >= inst.count) continue;
             uint32_t bag = le16(inst.p + pz.target * 22 + 20), bagEnd = le16(inst.p + pz.target * 22 + 42);
             if (bag >= bagEnd || bagEnd >= ibag.count) continue;
+            if (!spend(bagEnd - bag)) return false;
             for (const Zone &iz : zones(ibag, igen, imod, bag, bagEnd, gSampleID)) {
                 Region r;
                 r.key = {std::max(pz.key.lo, iz.key.lo), std::min(pz.key.hi, iz.key.hi)};
@@ -277,6 +309,7 @@ private:
                 if (locate(uint32_t(iz.target), r)) out.push_back(std::move(r));
             }
         }
+        return true;
     }
 
     bool locate(uint32_t id, Region &r) const {
@@ -912,7 +945,9 @@ struct X68SoundFont {
         v.vibLfo.advance(n);
 
         const double channel = std::pow(x.cc[7] / 127.0 * (x.cc[11] / 127.0), 2);
-        const double level = v.volume.gain() * channel * gainFromCB(v.attenuation + lfo * g[gModLfoVolume]);
+        // The SoundFont range is +-960 cB; far beyond it, the gain would overflow.
+        const double tremolo = lfo * clamp(g[gModLfoVolume], -960, 960);
+        const double level = v.volume.gain() * channel * gainFromCB(v.attenuation + tremolo);
         const double pan = clamp((g[gPan] + (x.cc[10] - 64) * 500 / 63.0) / 1000 + 0.5, 0.0, 1.0);
         const float toLeft = float(level * std::cos(pan * kPi / 2)), toRight = float(level * std::sin(pan * kPi / 2));
         const float toSend = float(level * std::min(1.0, g[gReverbSend] / 1000.0 + x.cc[91] / 127.0 * 0.3));

@@ -7,7 +7,7 @@ all:
 	$(CXX) -std=c++14 -O1 -g -Wall -Wextra $(SAN) test_engine.cpp "$(SF)/SoundFontEngine.cpp" -o /tmp/mpx68k-test-soundfont
 	/tmp/mpx68k-test-soundfont /tmp/mpx68k-test.sf2
 clean:
-	rm -f /tmp/mpx68k-test.sf2 /tmp/mpx68k-test-soundfont /tmp/mpx68k-test-soundfont-font
+	rm -f /tmp/mpx68k-test.sf2 /tmp/mpx68k-test.sf2.wide /tmp/mpx68k-test-soundfont /tmp/mpx68k-test-soundfont-font
 
 # Optional: make -C tests/soundfont font SF2='/path/to/MuseScore_General.sf2'
 font:
