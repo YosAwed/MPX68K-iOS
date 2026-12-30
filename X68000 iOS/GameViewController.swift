@@ -958,6 +958,9 @@ final class GameViewController: UIViewController {
         driveBay.activeModuleProvider = { [weak self] in
             self?.gameScene?.midiOutputController.activeROMModule
         }
+        driveBay.routeActivityProvider = { [weak self] in
+            self?.gameScene?.midiOutputController.activityAtRouteChange
+        }
         driveBay.moduleMenuProvider = { [weak self] in
             self?.midiMenu()?.children ?? []
         }
@@ -1857,8 +1860,11 @@ final class GameViewController: UIViewController {
         // Re-enable the idle timer so the device can sleep normally
         // whenever this app is not the active foreground app.
         UIApplication.shared.isIdleTimerDisabled = false
+        // The releases may never arrive while the app is inactive, so let go of everything now.
         touchMouse?.cancelInput()
-        gameScene?.joycontroller?.keyboardPad = []
+        virtualPad.releaseAll()
+        fullKeyboard.releaseAll()
+        releaseHardwareKeys()
         gameScene?.applicationWillResignActive()
     }
 
@@ -1918,7 +1924,9 @@ final class GameViewController: UIViewController {
         guard let key = press.key else { return false }
         let usage = key.keyCode
 
-        if usesZero2Pad, let button = iOSKeyMap.zero2Button(for: usage) {
+        // The Zero 2 never sends modifiers: CTRL+C and the like come from a real keyboard.
+        if usesZero2Pad, key.modifierFlags.isDisjoint(with: [.control, .alternate, .command]),
+           let button = iOSKeyMap.zero2Button(for: usage) {
             gameScene?.joycontroller?.keyboardPad.insert(button)
             return true
         }
@@ -1971,6 +1979,14 @@ final class GameViewController: UIViewController {
         // Put SHIFT back to what the user is actually holding.
         setX68Shift(!physicalShiftKeys.isEmpty)
         return true
+    }
+
+    private func releaseHardwareKeys() {
+        gameScene?.joycontroller?.keyboardPad = []
+        pressedKeyCodes.values.forEach { X68000_Key_Up($0) }
+        pressedKeyCodes.removeAll()
+        physicalShiftKeys.removeAll()
+        setX68Shift(false)
     }
 
     private func setX68Shift(_ down: Bool) {

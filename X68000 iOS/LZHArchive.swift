@@ -228,6 +228,7 @@ private struct LH5Decoder {
         while out.count < count {
             if blockRemaining == 0 {
                 blockRemaining = Int(getBits(16))
+                guard blockRemaining > 0 else { throw LZHArchive.Failure.corrupt(name) }
                 try readPtLen(Self.nt, Self.tBits, special: 3)
                 try readCLen()
                 try readPtLen(Self.np, Self.pBits, special: -1)
@@ -282,6 +283,7 @@ private struct LH5Decoder {
         let n = getBits(nBits)
         if n == 0 {
             let c = getBits(nBits)
+            guard c < nn else { throw LZHArchive.Failure.corrupt(name) }
             for i in 0..<nn { ptLen[i] = 0 }
             for i in 0..<256 { ptTable[i] = UInt16(c) }
             return
@@ -324,6 +326,7 @@ private struct LH5Decoder {
         let n = getBits(Self.cBits)
         if n == 0 {
             let c = getBits(Self.cBits)
+            guard c < Self.nc else { throw LZHArchive.Failure.corrupt(name) }
             for i in 0..<Self.nc { cLen[i] = 0 }
             for i in 0..<4096 { cTable[i] = UInt16(c) }
             return

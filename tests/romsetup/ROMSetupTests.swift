@@ -41,6 +41,13 @@ final class ROMSetupTests: XCTestCase {
         let archive = try LZHArchive(bytes)
         XCTAssertEqual(archive.entry(named: "A")?.data, Data("AAA".utf8))
         XCTAssertThrowsError(try LZHArchive(bytes.dropLast()))
+        // The literals and the CRC still match, but the block is empty or a table's
+        // single symbol is out of range (code lengths: 31, positions: 15).
+        for payload: [UInt8] in [[0, 0, 0, 0, 4, 16, 0], [0, 3, 7, 0xC0, 4, 16, 0], [0, 3, 0, 0, 4, 16, 0xF0]] {
+            var corrupt = bytes
+            corrupt.replaceSubrange(25..., with: payload)
+            XCTAssertThrowsError(try LZHArchive(corrupt), "\(payload)")
+        }
     }
 
     func testHeaderBounds() throws {

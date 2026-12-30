@@ -149,9 +149,7 @@ final class MT32Synthesizer: InternalMIDISynthesizer {
 
     /// Scans `folder` (not recursively) for any control/PCM ROM pair that Munt recognizes.
     /// File names do not matter. Results per file are cached by size and modification date.
-    static func findROMs(in folder: URL) throws -> MT32ROMSet {
-        let accessed = folder.startAccessingSecurityScopedResource()
-        defer { if accessed { folder.stopAccessingSecurityScopedResource() } }
+    private static func bestPair(in folder: URL) throws -> (control: (Identified, URL), pcm: (Identified, URL)) {
         let keys: [URLResourceKey] = [.isRegularFileKey, .fileSizeKey, .contentModificationDateKey]
         let urls = try FileManager.default.contentsOfDirectory(
             at: folder, includingPropertiesForKeys: keys, options: [.skipsHiddenFiles])
@@ -191,14 +189,29 @@ final class MT32Synthesizer: InternalMIDISynthesizer {
             if pcms.isEmpty { throw failure("MT-32 の PCM ROM が見つかりません。") }
             throw failure("コントロール ROM と PCM ROM の組み合わせが合いません（MT-32 には MT-32 用 PCM、CM-32L には CM-32L 用 PCM が必要です）。")
         }
-        let control = try Data(contentsOf: best.0.1)
-        let pcm = try Data(contentsOf: best.1.1)
+        return (control: best.0, pcm: best.1)
+    }
+
+    /// Whether findROMs would find a pair, without reading ROMs that are already identified.
+    static func hasROMs(in folder: URL) -> Bool {
+        let accessed = folder.startAccessingSecurityScopedResource()
+        defer { if accessed { folder.stopAccessingSecurityScopedResource() } }
+        return (try? bestPair(in: folder)) != nil
+    }
+
+    /// Reads the best ROM pair in `folder`.
+    static func findROMs(in folder: URL) throws -> MT32ROMSet {
+        let accessed = folder.startAccessingSecurityScopedResource()
+        defer { if accessed { folder.stopAccessingSecurityScopedResource() } }
+        let best = try bestPair(in: folder)
+        let control = try Data(contentsOf: best.control.1)
+        let pcm = try Data(contentsOf: best.pcm.1)
         // Re-identify what was actually read, in case a file changed after scanning.
-        guard identify(control)?.name == best.0.0.name, identify(pcm)?.name == best.1.0.name else {
+        guard identify(control)?.name == best.control.0.name, identify(pcm)?.name == best.pcm.0.name else {
             throw failure("MT-32 ROM の読み込み中にファイルが変更されました。")
         }
-        return MT32ROMSet(control: control, pcm: pcm, controlName: best.0.0.name,
-                          controlDescription: best.0.0.description, pcmDescription: best.1.0.description)
+        return MT32ROMSet(control: control, pcm: pcm, controlName: best.control.0.name,
+                          controlDescription: best.control.0.description, pcmDescription: best.pcm.0.description)
     }
 
     static func failure(_ message: String) -> NSError {

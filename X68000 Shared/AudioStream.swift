@@ -151,6 +151,13 @@ class AudioStream {
     private var audioUnit: AudioComponentInstance? = nil
     private let stateLock = NSLock()
     private var isRunning: Bool = false
+    /// play() was asked for and not taken back, whatever the system did to the unit (main thread).
+    private var wantsPlayback = false
+    private var observers: [NSObjectProtocol] = []
+
+    /// Posted on the main thread once the audio session is set up again after the media
+    /// services were reset, which leaves every audio unit dead.
+    static let sessionWasRebuilt = Notification.Name("MPX68K.audioSessionWasRebuilt")
 
     var samplingrate = 22050
 
@@ -170,6 +177,24 @@ class AudioStream {
         )
 
         setupAudioUnit()
+
+        // An interruption (a call, Siri, an alarm) stops the unit. It can end without the app
+        // becoming active again, or only after that, so play() from there is not enough.
+        observers.append(NotificationCenter.default.addObserver(
+            forName: AVAudioSession.interruptionNotification, object: nil, queue: .main) { [weak self] note in
+            guard let raw = note.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt,
+                  AVAudioSession.InterruptionType(rawValue: raw) == .ended,
+                  let self, self.wantsPlayback else { return }
+            self.stopUnit()
+            self.play()
+        })
+        observers.append(NotificationCenter.default.addObserver(
+            forName: Self.sessionWasRebuilt, object: nil, queue: .main) { [weak self] _ in
+            guard let self else { return }
+            self.disposeUnit()
+            self.setupAudioUnit()
+            if self.wantsPlayback { self.play() }
+        })
     }
 
     deinit {
@@ -296,6 +321,7 @@ class AudioStream {
 
     func play() {
         debugLog("Audio Play", category: .audio)
+        wantsPlayback = true
         guard let unit = audioUnit else { return }
         let result = AudioOutputUnitStart(unit)
         if result != noErr {
@@ -309,6 +335,11 @@ class AudioStream {
 
     func stop() {
         debugLog("Audio Stop", category: .audio)
+        wantsPlayback = false
+        stopUnit()
+    }
+
+    private func stopUnit() {
         guard let unit = audioUnit else { return }
         let result = AudioOutputUnitStop(unit)
         if result != noErr {
@@ -326,6 +357,13 @@ class AudioStream {
 
     func close() {
         debugLog("Audio Close", category: .audio)
+        wantsPlayback = false
+        observers.forEach(NotificationCenter.default.removeObserver)
+        observers.removeAll()
+        disposeUnit()
+    }
+
+    private func disposeUnit() {
         guard let unit = audioUnit else { return }
         AudioOutputUnitStop(unit)
         AudioUnitUninitialize(unit)

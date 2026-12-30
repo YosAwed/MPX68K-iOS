@@ -319,7 +319,7 @@ class MIDIController {
     /// Files are identified by content; results are cached per file.
     static var hasMT32ROMsInLibrary: Bool {
         guard let folder = romLibraryFolder else { return false }
-        return (try? MT32Synthesizer.findROMs(in: folder)) != nil
+        return MT32Synthesizer.hasROMs(in: folder)
     }
 
     static func hasROMsInLibrary(for kind: InternalSynth) -> Bool {

@@ -312,6 +312,8 @@ final class DriveBayView: UIView {
     var onEject: ((Drive) -> Void)?
     /// The internal sound module MIDI goes to (nil: external MIDI). Polled while the bay is shown.
     var activeModuleProvider: (() -> MIDIController.InternalSynth?)?
+    /// The MIDI activity count when that module was selected.
+    var routeActivityProvider: (() -> UInt32?)?
     /// Menu for the module panel (the MIDI menu), rebuilt every time it opens.
     var moduleMenuProvider: (() -> [UIMenuElement])?
 
@@ -322,6 +324,7 @@ final class DriveBayView: UIView {
     private let opmMonitor = SoundMonitorView(compact: true)
     private var displayLink: CADisplayLink?
     private var midiWatch = MIDIActivityWatch()
+    private var module: MIDIController.InternalSynth?
 
     /// Height of the three drive slots; the module panel adds its own height below them.
     private static let slotsHeight: CGFloat = 3 * 46 + 2 * 8
@@ -371,34 +374,48 @@ final class DriveBayView: UIView {
     }
 
     override var isHidden: Bool {
-        didSet { if !isHidden && oldValue { updateModulePanel() } }
+        didSet { if isHidden != oldValue { updateDisplayLink() } }
     }
 
     override func didMoveToWindow() {
         super.didMoveToWindow()
-        if window != nil, displayLink == nil {
+        updateDisplayLink()
+    }
+
+    private func updateDisplayLink() {
+        let wantsUpdates = window != nil && !isHidden
+        if wantsUpdates, displayLink == nil {
             let link = CADisplayLink(target: self, selector: #selector(updateModulePanel))
             link.preferredFrameRateRange = CAFrameRateRange(minimum: 15, maximum: 30, preferred: 30)
             link.add(to: .main, forMode: .common)
             displayLink = link
+            midiWatch.resume()
             updateModulePanel()
-        } else if window == nil {
-            displayLink?.invalidate()
+        } else if !wantsUpdates, let link = displayLink {
+            link.invalidate()
             displayLink = nil
+            // Stops its display link too; updateModulePanel shows it again.
+            opmMonitor.setHiddenInStackView(true)
         }
     }
 
     /// Shows the panel of the active module while MIDI comes (and copies its LCD from the
     /// core), or the OPM monitor.
     @objc private func updateModulePanel() {
-        // Nothing to do while the bay is not on screen (any posture but the book).
+        // Nothing to do while the panel around the bay is hidden.
         var view: UIView? = self
         while let current = view {
             if current.isHidden { return }
             view = current.superview
         }
         guard window != nil else { return }
-        let kind = midiWatch.isActive(at: CACurrentMediaTime()) ? activeModuleProvider?() : nil
+        let current = activeModuleProvider?()
+        if current != module {
+            module = current
+            // MIDI for the previous module must not light up the new one's LCD.
+            midiWatch.restart(from: routeActivityProvider?() ?? X68000_GetMIDIActivity())
+        }
+        let kind = midiWatch.isActive(at: CACurrentMediaTime()) ? current : nil
         sc55Panel.setHiddenInStackView(kind != .sc55)
         mt32Panel.setHiddenInStackView(kind != .mt32)
         opmMonitor.setHiddenInStackView(kind != nil)

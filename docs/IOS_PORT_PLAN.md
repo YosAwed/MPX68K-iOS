@@ -181,6 +181,12 @@ iPhoneOS 27.0 SDK（arm64, `-DHAVE_C68K -DTARGET_IOS`）で `clang -fsyntax-only
 - 残り候補: 余白のアートワーク（HIG）、`UIHingeInteraction` の演出、バンドル ID 確定と TestFlight 準備、
   `ios/phase2-boot` を `master` へ統合。
 
+### 8BitDo Zero 2（キーボードモード、ブランチ `ios/zero2-keyboard-pad`）
+
+- キーボードモードの Zero 2 が送る文字（C〜K、M〜O）を `iOSKeyMap.zero2Button` でパッドのボタンに読み替え、
+  `JoyController.keyboardPad` に渡す。ディスクメニューの「ジョイスティック」でオンにする（既定はオフ）。
+- Zero 2 は修飾キーを送らないので、Control・Option・Command と同時に押された文字はハードウェアキーボードの入力として扱う。
+
 ### iPhone Duo の姿勢別レイアウト（2026-10-26、ブランチ `ios/duo-posture`）
 
 - 姿勢の判定は `GameViewController.updateLayoutState` で、arrangement が置いたペインの位置から行う。
