@@ -25,6 +25,8 @@ jobs:
         run: make -C tests/mt32
       - name: Build and run SC-55 sound chip tests (no ROMs)
         run: make -C tests/sc55
+      - name: Build and run SoundFont synthesizer tests (no SoundFont)
+        run: make -C tests/soundfont
 
   ios-build:
     name: iOS app build

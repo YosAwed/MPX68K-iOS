@@ -19,7 +19,14 @@ final class AppDelegate: UIResponder, UIApplicationDelegate {
                                                object: nil, queue: .main) { [weak self] _ in
             self?.configureAudioSession()
         }
+        SoundFontDownload.shared.reconnect()
         return true
+    }
+
+    func application(_ application: UIApplication, handleEventsForBackgroundURLSession identifier: String,
+                     completionHandler: @escaping () -> Void) {
+        guard identifier == SoundFontDownload.sessionIdentifier else { return completionHandler() }
+        SoundFontDownload.shared.backgroundCompletion = completionHandler
     }
 
     func application(_ application: UIApplication, configurationForConnecting connectingSceneSession: UISceneSession, options: UIScene.ConnectionOptions) -> UISceneConfiguration {

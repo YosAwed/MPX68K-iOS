@@ -36,7 +36,8 @@ open "MPX68K iOS.xcodeproj"
   コントロール ROM と PCM ROM（ファイル名は自由。内容の SHA-1 で判定）を置くと、ディスクメニューの MIDI から
   「内蔵 SC-55 / 内蔵 MT-32 / 外部 MIDI」を切り替えられる。以前の版にあった `sim-media/install_to_simulator.sh` は
   リポジトリに無いので、上の `simctl get_app_container` の手順でコピーする。
-- **テスト**: `make -C tests/core`（コア単体テスト）、`make -C tests/mt32`（MT-32 ブリッジ、ROM 不要）。
+- **テスト**: `make -C tests/core`（コア単体テスト）、`make -C tests/mt32`（MT-32 ブリッジ、ROM 不要）、
+  `make -C tests/soundfont`（SoundFont シンセ、SoundFont 不要）。
   実 ROM での確認は `make -C tests/mt32 rom ROM_DIR=...`。iOS 用の自動テストはまだ無い。
 
 ## 2. リポジトリとブランチの状態

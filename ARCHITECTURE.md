@@ -431,3 +431,29 @@ ROM-free bridge tests.
 SC-55 output volume is a persisted 0–1 host mixer gain (`SC55OutputVolume`),
 applied on the audio worker. A modeless panel updates it continuously without
 pausing emulation. Firmware MIDI volume, OPM/ADPCM and system volume are independent.
+
+## SoundFont substitute for missing module ROMs
+
+On iOS, `applyIOSMIDIOutput` decides per module: usable ROMs always win; otherwise
+a SoundFont in `Documents/MPX68K` plays in the module's place; otherwise MIDI goes
+to external destinations. `Automatic` tries SC-55 ROMs, MT-32 ROMs, then a
+SoundFont as the SC-55. While a SoundFont plays, `substituteSoundFont` is set and
+`activeROMModule` is nil, so the LCDs and the part monitor (which read the module
+cores) stay hidden.
+
+`SoundFontEngine.cpp` is MPX68K's own SoundFont 2.01 synthesizer. It maps the file
+into memory, so only the samples being played occupy RAM, and bounds-checks all
+of it, because users can supply any file. Its MIDI front end has two modes. GS mode handles bank variations
+(falling back to the capital tone), drum parts, and the common GS SysEx. MT-32
+mode follows the MT-32's channel assignment, patch memory, reversed pan and
+12-semitone bend range, and maps preset timbres to General MIDI programs. Timbres defined by a
+game (timbre memory) cannot be reproduced and use the program's preset timbre.
+
+Apple's `AUMIDISynth` was tried first and rejected: loading a preset after rendering has
+started aborts the process (macOS 27.3), missing presets are silent, and it
+loads every preset up front.
+
+`SoundFontDownload` fetches MuseScore_General in a background `URLSession`,
+checks its SHA-256 and moves it into the folder. `make -C tests/soundfont` tests
+the engine with a synthetic SoundFont; `make -C tests/soundfont font SF2=...`
+checks a real one.

@@ -164,6 +164,7 @@ final class GameViewController: UIViewController {
 
         let scene = GameScene.newGameScene()
         gameScene = scene
+        SoundFontDownload.shared.onFinish = { [weak self] in self?.soundFontDownloadFinished($0) }
         screenController.setAspectRatio(scene.size)
         skView.presentScene(scene)
         // GameScene.sks は macOS 版と共有しているため、タイトルの表記だけ差し替える
@@ -901,7 +902,7 @@ final class GameViewController: UIViewController {
         soundMonitor.translatesAutoresizingMaskIntoConstraints = false
         soundMonitor.isHidden = true
         soundMonitor.activeModuleProvider = { [weak self] in
-            self?.gameScene?.midiOutputController.activeInternalSynth
+            self?.gameScene?.midiOutputController.activeROMModule
         }
         soundMonitor.routeActivityProvider = { [weak self] in
             self?.gameScene?.midiOutputController.activityAtRouteChange
@@ -955,7 +956,7 @@ final class GameViewController: UIViewController {
             }
         }
         driveBay.activeModuleProvider = { [weak self] in
-            self?.gameScene?.midiOutputController.activeInternalSynth
+            self?.gameScene?.midiOutputController.activeROMModule
         }
         driveBay.moduleMenuProvider = { [weak self] in
             self?.midiMenu()?.children ?? []
@@ -1059,34 +1060,60 @@ final class GameViewController: UIViewController {
         return elements
     }
 
-    /// MIDI output: internal SC-55 or MT-32 (ROMs in Documents/MPX68K, optional) or external CoreMIDI.
+    /// MIDI output: internal SC-55 or MT-32 (from their ROMs in Documents/MPX68K, or a
+    /// SoundFont for a module without ROMs) or external CoreMIDI.
     private func midiMenu() -> UIMenu? {
         guard let midi = gameScene?.midiOutputController else { return nil }
         let active = midi.activeInternalSynth
+        let substituted = midi.substituteSoundFont != nil
+        let soundFont = SoundFontLibrary.installed()
+        let downloading = SoundFontDownload.shared.progress
 
-        func internalAction(_ kind: MIDIController.InternalSynth, hint: String) -> UIAction {
+        func internalAction(_ kind: MIDIController.InternalSynth) -> UIAction {
             let hasROMs = MIDIController.hasROMsInLibrary(for: kind)
+            let subtitle: String?
+            if active == kind, substituted {
+                subtitle = "SoundFont で代用中"
+            } else if hasROMs {
+                subtitle = nil
+            } else if soundFont != nil {
+                subtitle = "ROM がないため SoundFont で代用"
+            } else if downloading != nil {
+                subtitle = "ROM なし・SoundFont を取得中"
+            } else {
+                subtitle = "ROM なし・SoundFont で代用できます"
+            }
             return UIAction(title: "内蔵 \(kind.displayName)",
-                            subtitle: hasROMs ? nil : hint,
+                            subtitle: subtitle,
                             image: UIImage(systemName: kind == .sc55 ? "pianokeys" : "pianokeys.inverse"),
-                            attributes: hasROMs ? [] : .disabled,
                             state: active == kind ? .on : .off) { [weak self] _ in
-                midi.iOSMIDIOutput = kind == .sc55 ? .sc55 : .mt32
-                midi.applyIOSMIDIOutput { ok in
-                    // Only an explicit choice reports a problem; startup falls back silently.
-                    if !ok { self?.showInternalSynthUnavailable(kind) }
+                guard hasROMs || soundFont != nil else {
+                    self?.offerSoundFontDownload(for: kind)
+                    return
                 }
+                // A choice made now wins over the one waiting for the download.
+                MIDIController.pendingSoundFontChoice = nil
+                self?.selectInternalSynth(kind)
             }
         }
-        let useSC55 = internalAction(.sc55, hint: "ROM を MPX68K フォルダに置くと使えます")
-        let useMT32 = internalAction(.mt32, hint: "コントロール ROM と PCM ROM を MPX68K フォルダに置くと使えます")
+        let useSC55 = internalAction(.sc55)
+        let useMT32 = internalAction(.mt32)
         let useExternal = UIAction(title: "外部 MIDI",
                                    image: UIImage(systemName: "cable.connector"),
                                    state: active == nil ? .on : .off) { _ in
+            MIDIController.pendingSoundFontChoice = nil
             midi.iOSMIDIOutput = .external
             midi.applyIOSMIDIOutput()
         }
         var children: [UIMenuElement] = [UIMenu(options: .displayInline, children: [useSC55, useMT32, useExternal])]
+        if let downloading {
+            children.append(UIAction(title: "SoundFont の取得を中止",
+                                     subtitle: "\(Int(downloading * Double(SoundFontDownload.size) / 1_000_000)) / 216 MB 取得済み（次回は続きから）",
+                                     image: UIImage(systemName: "xmark.circle")) { _ in
+                MIDIController.pendingSoundFontChoice = nil
+                SoundFontDownload.shared.cancel()
+            })
+        }
 
         if let kind = active, let synth = midi.activeSynthesizer {
             let current = Int((synth.volume * 100).rounded())
@@ -1106,10 +1133,12 @@ final class GameViewController: UIViewController {
         }
         var title = "MIDI：外部 MIDI"
         if let kind = active {
-            title = "MIDI：内蔵 \(kind.displayName)"
+            title = "MIDI：内蔵 \(kind.displayName)" + (substituted ? "（SoundFont で代用）" : "")
         }
         let menu = UIMenu(title: title, image: UIImage(systemName: "music.note"), children: children)
-        if active == .mt32, let rom = MT32Synthesizer.shared.loadedROMDescription {
+        if let file = midi.substituteSoundFont {
+            menu.subtitle = file.lastPathComponent
+        } else if active == .mt32, let rom = MT32Synthesizer.shared.loadedROMDescription {
             menu.subtitle = rom
         }
         return menu
@@ -1147,6 +1176,81 @@ final class GameViewController: UIViewController {
         ])
     }
 
+    private func selectInternalSynth(_ kind: MIDIController.InternalSynth) {
+        guard let midi = gameScene?.midiOutputController else { return }
+        midi.iOSMIDIOutput = kind == .sc55 ? .sc55 : .mt32
+        midi.applyIOSMIDIOutput { [weak self] result in
+            // Only an explicit choice reports a problem; startup falls back silently.
+            switch result {
+            case .rom, .soundFont(romsUnusable: false): break
+            case .soundFont(romsUnusable: true): self?.showROMsReplacedBySoundFont(kind)
+            case .external: self?.showInternalSynthUnavailable(kind)
+            }
+        }
+    }
+
+    // MARK: - SoundFont in place of missing SC-55 / MT-32 ROMs
+
+    private func offerSoundFontDownload(for kind: MIDIController.InternalSynth) {
+        if SoundFontDownload.shared.progress != nil {
+            MIDIController.pendingSoundFontChoice = kind // The last choice counts.
+            showNotice(title: "SoundFont を取得中です", message: "終わると、内蔵 \(kind.displayName) に切り替わります。")
+            return
+        }
+        let alert = UIAlertController(
+            title: "\(kind.displayName) を SoundFont で代用",
+            message: "\(kind.displayName) の ROM がなくても、SoundFont で鳴らせます。フリーの MuseScore_General（MIT ライセンス）を配布サイト（ftp.osuosl.org）から取得します。\n"
+                + "サイズは約 216 MB です。Wi-Fi での取得をおすすめします。回線によっては長くかかりますが、取得中も操作を続けられます。\n"
+                + "音色は実機と異なります。後から ROM を置けば ROM で鳴ります。",
+            preferredStyle: .alert)
+        alert.addAction(UIAlertAction(title: "ダウンロード", style: .default) { [weak self] _ in
+            do {
+                MIDIController.pendingSoundFontChoice = kind
+                try SoundFontDownload.shared.start()
+            } catch {
+                MIDIController.pendingSoundFontChoice = nil
+                self?.showNotice(title: "SoundFont を取得できません", message: error.localizedDescription)
+            }
+        })
+        alert.addAction(UIAlertAction(title: "キャンセル", style: .cancel))
+        present(alert, animated: true)
+    }
+
+    private func soundFontDownloadFinished(_ result: Result<Bool, Error>) {
+        switch result {
+        case .success(false):
+            break // The user chose another output meanwhile: restarting it would cut its sound.
+        case .success(true):
+            gameScene?.midiOutputController.applyIOSMIDIOutput { [weak self] _ in
+                guard let midi = self?.gameScene?.midiOutputController, midi.substituteSoundFont != nil,
+                      let kind = midi.activeInternalSynth else { return }
+                self?.showNotice(title: "SoundFont を取得しました", message: "内蔵 \(kind.displayName) を SoundFont で代用します。")
+            }
+        case .failure(let error):
+            MIDIController.pendingSoundFontChoice = nil
+            showNotice(title: "SoundFont を取得できませんでした",
+                       message: error.localizedDescription + "\nMIDI メニューからやり直せます。途中まで取得できていれば続きから始めます。")
+        }
+    }
+
+    private func showROMsReplacedBySoundFont(_ kind: MIDIController.InternalSynth) {
+        showNotice(title: "\(kind.displayName) の ROM を使えません",
+                   message: "MPX68K フォルダの \(kind.displayName) の ROM を読み込めなかったため、SoundFont で代用します。ROM がそろっているか確認してください。")
+    }
+
+    /// Waits while something else is presented, such as the alert whose button led here.
+    private func showNotice(title: String, message: String) {
+        guard presentedViewController == nil else {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [weak self] in
+                self?.showNotice(title: title, message: message)
+            }
+            return
+        }
+        let alert = UIAlertController(title: title, message: message, preferredStyle: .alert)
+        alert.addAction(UIAlertAction(title: "OK", style: .default))
+        present(alert, animated: true)
+    }
+
     private func showInternalSynthUnavailable(_ kind: MIDIController.InternalSynth) {
         let message: String
         switch kind {
@@ -1160,6 +1264,11 @@ final class GameViewController: UIViewController {
         }
         let alert = UIAlertController(title: "内蔵 \(kind.displayName) を使えません",
                                       message: message, preferredStyle: .alert)
+        if SoundFontLibrary.installed() == nil {
+            alert.addAction(UIAlertAction(title: "SoundFont で代用…", style: .default) { [weak self] _ in
+                self?.offerSoundFontDownload(for: kind)
+            })
+        }
         alert.addAction(UIAlertAction(title: "OK", style: .default))
         present(alert, animated: true)
     }

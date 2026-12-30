@@ -359,6 +359,22 @@ iPhoneOS 27.0 SDK（arm64, `-DHAVE_C68K -DTARGET_IOS`）で `clang -fsyntax-only
   実際のゲームと実機では未確認。
 - 本の持ち方のドライブベイは、これまでどおり SC-55 の液晶を出す。
 
+#### ROM がない音源の SoundFont 代用（2026-12-30、ブランチ `ios/soundfont-fallback`）
+
+- SC-55 / MT-32 のうち、ROM がない（使えない）方を選んだときだけ SoundFont で代用する。ROM がある方は必ず ROM で鳴る。
+  未選択（自動）は SC-55 の ROM、MT-32 の ROM、SoundFont（SC-55 として）、外部 MIDI の順。
+- SoundFont は `Documents/MPX68K` の `.sf2`。利用者が置いたものを優先し、なければ MuseScore_General（MIT、約 216 MB）を
+  案内してバックグラウンドで取得する（中止しても続きから再開）。配布サーバーは遅いことがある（作成時の回線では 1 接続 20 KB/s 前後）。
+- シンセは自作（`X68000 Shared/SoundFont/SoundFontEngine.cpp`）。Apple の `AUMIDISynth` は、再生を始めた後に音色を読み込むと
+  プロセスごと落ちる（macOS 27.3 で確認）ので使わない。
+- MT-32 の音色番号は GM に読み替える。ゲームが定義した音色は再現できない。代用中は液晶とサウンドモニターのパート表示を出さない。
+- テスト: `make -C tests/soundfont`（合成した SF2。本物は不要）。本物での確認は `make -C tests/soundfont font SF2=...`。
+- 確認: iPhone 17 シミュレータ（iOS 27.2）で、ROM の有無の組み合わせごとに鳴る音源と、取得の案内・開始・中止を見た。
+  取得から切り替えまでの通しは、取得元を Mac 上のサーバーに替えて見た。中止後の再開と、
+  内容の違うファイルを保存しないことも確かめた。本物の SoundFont で GM 128 音色とドラムが鳴り、
+  音量は SC-55 / MT-32 の実 ROM の平均に合わせた。
+  実機と実際のゲームでは未確認。
+
 ## RS-232C の対戦ケーブル（2026-11-11）
 
 2 台の端末（iPhone Duo どうし、iPad と iPhone など）で MPX68K を動かし、X68000 の RS-232C をクロスケーブルで

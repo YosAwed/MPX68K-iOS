@@ -74,6 +74,8 @@ ROM には著作権があります。使用が認められた入手元のもの�
 
 既知の SC-55 系および MT-32 の ROM は内容で判別するので、ファイル名は問いません。MIDI メニューで「外部 MIDI」「内蔵 SC-55」「内蔵 MT-32」を切り替えます。これらの ROM も含まれていません。
 
+ROM がない音源は、**SoundFont** で代用できます。MIDI メニューでその音源を選ぶと、フリーの MuseScore_General（MIT ライセンス、約 216 MB。アプリには含まれません）のダウンロードを案内します。手持ちの SoundFont 2（`.sf2`）を `MPX68K` フォルダに置くと、そちらを優先します。代用するかどうかは音源ごとに決まり、ROM がある音源は必ず ROM で鳴ります。音色は実機と異なり、ゲームが MT-32 に独自に定義した音色は、内蔵の音色に置き換わります。
+
 ### メインメモリ
 
 実機と同じく、メインメモリの容量は SRAM の設定値で決まります（変更するまでは 1 MB）。MXDRV などがメモリ不足を訴えるときは、`SWITCH.X` で容量を増やしてリセットしてください。
@@ -129,6 +131,7 @@ make -C tests/core
 make -C tests/core musashi
 make -C tests/mt32
 make -C tests/sc55
+make -C tests/soundfont
 ```
 
 `swiftc` があれば `make -C tests/core` で XEiJ 統合 ROM も合成データで検証します。単独で実行するには `sh tests/xeijrom/run-host-tests.sh` を使います。
@@ -145,6 +148,7 @@ make -C tests/sc55
 - `X68000 Shared/px68k/` — X68000 ハードウェアのエミュレーションコアと Musashi MC68000 CPU コア（`m68000/musashi/`）。
 - `X68000 Shared/SC55Native/` — MPX68K 独自の SC-55 / SC-155 / SC-55mkII 音源エンジン。
 - `X68000 Shared/MT32/` — Munt `libmt32emu` による内蔵 MT-32 / CM-32L 音源。
+- `X68000 Shared/SoundFont/` — ROM がない音源の代わりに鳴らす SoundFont シンセ。
 - `c68k/` — ホスト側テストの比較用 M68000 CPU コア（アプリには含まれません）。
 - `tests/` — エミュレータコアと内蔵 MIDI 音源のホスト側テスト。
 - `tools/` — プロジェクト生成スクリプトと確認用ディスクのソース（CPU 速度、CRT モード、CYBER STICK など）。
@@ -161,6 +165,7 @@ MPX68K は px68k エミュレータをもとにし、ほかの上流のコンポ
 - **C68K**（Stephane Dallongeville 氏）— MC68000 CPU エミュレータ。GPL-2.0-or-later（`LICENSES/GPL-2.0.txt` を参照）。ホスト側テストの比較用で、アプリには含まれません。
 - **fmgen** — FM/PSG 音源の実装。Copyright (C) cisc 1998, 2003. px68k / MPX68K 用に改変しています。[原文の利用条件（EUC-JP）](X68000%20Shared/px68k/fmgen/readme.txt)と[改変内容](X68000%20Shared/px68k/fmgen/MODIFICATIONS.md)を参照してください。
 - **[Munt libmt32emu](https://github.com/munt/munt)** — 内蔵 MT-32 / CM-32L 音源。LGPL-2.1-or-later（`X68000 Shared/MT32/COPYING.LESSER.txt` を参照）。
+- **MuseScore_General** SoundFont — S. Christian Collins 作（Frank Wen の FluidR3、Michael Cowgill の FluidR3Mono が元）、MIT。アプリには含まず、利用者が求めたときだけ取得します。表記は `LICENSES/THIRD_PARTY_NOTICES.txt` にあります。
 - **d68k**、**BSD のホスト／ファイル入出力コード**、**AnalogJoystick**、**SHA-1（Micael Hildenborg 氏）** — 告知とライセンス本文は `LICENSES/THIRD_PARTY_NOTICES.txt` です。
 
 This product includes software developed by NONAKA Kimihiro.

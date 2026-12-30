@@ -3,6 +3,7 @@
 //
 #include "../../SC55/SC55Bridge.h"
 #include "../../MT32/MT32Bridge.h"
+#include "../../SoundFont/SoundFontEngine.h"
 
 void X68000_Init( const long samplingrate);
 void X68000_Update(const long clockMHz, const long vsync );
