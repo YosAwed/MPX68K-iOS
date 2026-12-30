@@ -260,6 +260,8 @@ class JoyController {
     }
 
     private var keyboardPadInput: DigitalInput {
+        // The CYBER STICK gets these buttons in sendCyberInput; the core would add digital bits to them.
+        guard X68000_Joystick_IsCyberStick(0) == 0 else { return DigitalInput() }
         var input = DigitalInput()
         for button in keyboardPad {
             switch button {
