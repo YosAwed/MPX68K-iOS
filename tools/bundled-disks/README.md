@@ -5,7 +5,7 @@ App Store 版に入れるディスクイメージです。`tools/tankduel/tankdu
 | ファイル | 一覧での名前 | 内容 |
 |---|---|---|
 | `harborraid.xdf` | `HARBOR RAID.xdf` | 縦スクロールシューティング HARBOR RAID（`FAINTG.X`）。作者は MPX68K と同じ。[リリース `sample-faintg`](https://github.com/YosAwed/MPX68K/releases/tag/sample-faintg) のゲームを Halfling68k で起動する版 |
-| `miditest.xdf` | `MIDITEST.xdf` | SC-55 / MT-32 の MIDI デモ（`MIDIDEMO.X`）。MIDI ボード CZ-6BM1 を直接操作する |
+| `miditest.xdf` | `MIDITEST.xdf` | SC-55 / MT-32 の MIDI デモ（`MIDIDEMO.X`）。MIDI ボード CZ-6BM1 を直接操作する。最初に 1 か 2 のキーで音源を選ぶ（仮想パッドでは選べない） |
 | `../tankduel/tankduel.xdf` | `TANKDUEL.xdf` | 対戦ゲーム TANK DUEL（[説明](../tankduel/README.md)） |
 
 - **Human68k のファイル（`HUMAN.SYS`、`COMMAND.X`、`KEY.SYS`、`USKCG.SYS` など）は入れない。** シャープ / ハドソンの著作物なので、代わりに [Halfling68k](https://github.com/yunkya2/halfling68k) 0.1（MIT ライセンス）で起動する。

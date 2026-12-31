@@ -34,6 +34,18 @@ final class ScreenViewController: UIViewController {
         }
     }
 
+    /// Leaves the lower half free for the keyboard when there is no room below the screen (landscape).
+    var leavesRoomForKeyboard = false {
+        didSet {
+            heightLimit?.isActive = leavesRoomForKeyboard
+            bezel.showsPowerLamp = !leavesRoomForKeyboard   // it would shine through the keys
+        }
+    }
+    private var heightLimit: NSLayoutConstraint?
+    /// Shares of the safe area's height; the rest is the inset at the top and the bezel.
+    private static let heightAboveKeyboard: CGFloat = 0.42
+    static let keyboardHeight: CGFloat = 0.5
+
     private func applyAlignment() {
         centerYConstraint?.isActive = !alignsToTop
         topConstraint?.isActive = alignsToTop
@@ -71,6 +83,9 @@ final class ScreenViewController: UIViewController {
         fillHeight.priority = .defaultHigh
         centerYConstraint = skView.centerYAnchor.constraint(equalTo: guide.centerYAnchor)
         topConstraint = skView.topAnchor.constraint(equalTo: guide.topAnchor)
+        heightLimit = skView.heightAnchor.constraint(lessThanOrEqualTo: guide.heightAnchor,
+                                                     multiplier: Self.heightAboveKeyboard)
+        heightLimit?.isActive = leavesRoomForKeyboard
         applyAlignment()
         NSLayoutConstraint.activate([
             skView.centerXAnchor.constraint(equalTo: guide.centerXAnchor),
@@ -208,6 +223,10 @@ final class MonitorBezelView: UIView {
         didSet { if screenFrame != oldValue { setNeedsDisplay() } }
     }
 
+    var showsPowerLamp = true {
+        didSet { if showsPowerLamp != oldValue { setNeedsDisplay() } }
+    }
+
     override init(frame: CGRect) {
         super.init(frame: frame)
         isOpaque = true
@@ -251,7 +270,7 @@ final class MonitorBezelView: UIView {
 
         // Power lamp below the bottom-right corner of the screen when there is room.
         let lampY = bezelRect.maxY + 12
-        if lampY + 4 < bounds.maxY {
+        if showsPowerLamp, lampY + 4 < bounds.maxY {
             let lamp = CGRect(x: bezelRect.maxX - 18, y: lampY, width: 8, height: 4)
             context.setShadow(offset: .zero, blur: 6, color: UIColor.systemGreen.withAlphaComponent(0.8).cgColor)
             UIColor.systemGreen.setFill()

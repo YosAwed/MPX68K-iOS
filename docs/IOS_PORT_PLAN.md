@@ -187,6 +187,17 @@ iPhoneOS 27.0 SDK（arm64, `-DHAVE_C68K -DTARGET_IOS`）で `clang -fsyntax-only
   `JoyController.keyboardPad` に渡す。ディスクメニューの「ジョイスティック」でオンにする（既定はオフ）。
 - Zero 2 は修飾キーを送らないので、Control・Option・Command と同時に押された文字はハードウェアキーボードの入力として扱う。
 
+### iPhone と横向きのキーボード（2026-12-31、ブランチ `ios/phone-keyboard`）
+
+- `InnerPanelPicker` が出ない場面（iPhone、iPad の横向き、iPhone Duo の外側画面・本の持ち方）では、左のキーボードボタンで
+  `X68KeyboardView` を出す。ビルド 11 まではこれらの場面でキーボードを出せず、同梱の MIDITEST を iPhone だけでは進められなかった。
+- 縦向きでは画面の下の空きに置く。横向きは置き場所が無いので、画面を安全領域の高さの 42% に縮めて上に寄せ、
+  下の 50% をキーボードにする（`ScreenViewController.leavesRoomForKeyboard`）。
+- 表示状態は保存しない（起動時は常に隠れている）。
+- 同時に直したもの: ROM の案内をキャンセルした状態でリセットすると落ちていた（コアのメモリが未確保。ビルド 11 にもある）。
+  `GameScene.resetSystem()` は、エミュレータの初期化前なら何もしない。
+- 確認（シミュレータ、iOS 27.3）: iPhone 縦・横、iPad 縦・横、iPhone Duo の閉・全開・本・L 字。実機は未確認。
+
 ### iPhone Duo の姿勢別レイアウト（2026-10-26、ブランチ `ios/duo-posture`）
 
 - 姿勢の判定は `GameViewController.updateLayoutState` で、arrangement が置いたペインの位置から行う。

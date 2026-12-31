@@ -647,6 +647,12 @@ class GameScene: SKScene {
     
     // MARK: - System Management
     func resetSystem() {
+        // Without its ROMs (the prompt was cancelled) the core has no memory yet: resetting would crash,
+        // and saving SRAM would write a blank one. Once initialized it starts from a reset anyway.
+        guard isEmulatorInitialized else {
+            warningLog("GameScene.resetSystem() ignored: emulator not initialized", category: .emulation)
+            return
+        }
         clearGuestPowerOff()
         midiController.resetInternalSynth()
         infoLog("GameScene.resetSystem() called - performing manual reset", category: .emulation)
