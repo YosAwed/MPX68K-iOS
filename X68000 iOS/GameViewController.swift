@@ -62,6 +62,11 @@ final class GameViewController: UIViewController {
         }
     }
     private let innerPanelPicker = InnerPanelPicker()
+    /// Shows the keyboard where there is no `innerPanelPicker`: iPhone, iPad in landscape, book posture.
+    private let keyboardButton = UIButton(type: .system)
+    private var showsKeyboard = false {
+        didSet { if showsKeyboard != oldValue { applyInputMode() } }
+    }
     /// FDD / HDD lamps and the keyboard LEDs above the on-screen keyboard.
     private let lampStrip = StatusLampStripView()
     /// Both drives and the hard disk, on the panel's side of the fold in the book posture.
@@ -115,6 +120,9 @@ final class GameViewController: UIViewController {
     private let surfaceArea = UILayoutGuide()
     private var surfaceTopToButtons: NSLayoutConstraint?
     private var surfaceTopToDriveBay: NSLayoutConstraint?
+    private var keyboardTopToSurface: NSLayoutConstraint?
+    /// Landscape: the keyboard takes the lower half and the screen shrinks above it.
+    private var keyboardLowerHalf: NSLayoutConstraint?
     private var controlAreaTopToPanel: NSLayoutConstraint?
     private var controlAreaTopToScreen: NSLayoutConstraint?
     /// Portrait without a fold split: screen at the top, controls in the space below.
@@ -922,6 +930,14 @@ final class GameViewController: UIViewController {
         padOutputButton.titleLabel?.font = .systemFont(ofSize: 13, weight: .semibold)
         padOutputButton.addTarget(self, action: #selector(togglePadOutput), for: .touchUpInside)
 
+        keyboardButton.translatesAutoresizingMaskIntoConstraints = false
+        keyboardButton.setImage(UIImage(systemName: "keyboard"), for: .normal)
+        keyboardButton.tintColor = UIColor.white.withAlphaComponent(0.8)
+        keyboardButton.layer.cornerRadius = 22
+        keyboardButton.addTarget(self, action: #selector(toggleKeyboard), for: .touchUpInside)
+        // On the left: the row on the right already reaches the picture on an iPhone in landscape.
+        panel.addSubview(keyboardButton)
+
         setUpDiskButton()
 
         innerPanelPicker.translatesAutoresizingMaskIntoConstraints = false
@@ -976,6 +992,10 @@ final class GameViewController: UIViewController {
         surfaceTopToButtons = surfaceArea.topAnchor.constraint(equalTo: topButtonRow.bottomAnchor)
         surfaceTopToDriveBay = surfaceArea.topAnchor.constraint(equalTo: driveBay.bottomAnchor, constant: 4)
         surfaceTopToButtons?.isActive = true
+        keyboardTopToSurface = fullKeyboard.topAnchor.constraint(equalTo: surfaceArea.topAnchor, constant: 6)
+        keyboardLowerHalf = fullKeyboard.heightAnchor.constraint(equalTo: guide.heightAnchor,
+                                                                 multiplier: ScreenViewController.keyboardHeight)
+        keyboardTopToSurface?.isActive = true
         NSLayoutConstraint.activate([
             controlArea.leadingAnchor.constraint(equalTo: safe.leadingAnchor),
             controlArea.trailingAnchor.constraint(equalTo: safe.trailingAnchor),
@@ -983,7 +1003,6 @@ final class GameViewController: UIViewController {
 
             fullKeyboard.leadingAnchor.constraint(equalTo: guide.leadingAnchor, constant: 6),
             fullKeyboard.trailingAnchor.constraint(equalTo: guide.trailingAnchor, constant: -6),
-            fullKeyboard.topAnchor.constraint(equalTo: surfaceArea.topAnchor, constant: 6),
             fullKeyboard.bottomAnchor.constraint(equalTo: guide.bottomAnchor, constant: -8),
 
             trackpad.leadingAnchor.constraint(equalTo: guide.leadingAnchor, constant: 16),
@@ -1011,6 +1030,11 @@ final class GameViewController: UIViewController {
             driveBay.leadingAnchor.constraint(equalTo: guide.leadingAnchor, constant: 12),
             driveBay.trailingAnchor.constraint(equalTo: guide.trailingAnchor, constant: -12),
             driveBay.topAnchor.constraint(equalTo: topButtonRow.bottomAnchor, constant: 8),
+
+            keyboardButton.leadingAnchor.constraint(equalTo: guide.leadingAnchor, constant: 12),
+            keyboardButton.centerYAnchor.constraint(equalTo: topButtonRow.centerYAnchor),
+            keyboardButton.widthAnchor.constraint(equalToConstant: 44),
+            keyboardButton.heightAnchor.constraint(equalToConstant: 44),
 
             innerPanelPicker.widthAnchor.constraint(equalToConstant: 176),
             innerPanelPicker.heightAnchor.constraint(equalToConstant: 32),
@@ -1468,7 +1492,7 @@ final class GameViewController: UIViewController {
     private func updatePadOutputButton() {
         // Keep the picture above the left thumb when the stick shares the screen pane.
         let spansBothSides = isBookPosture && usesCyberStick && !padUsesCursorKeys && !virtualPad.isHidden
-        screenController.alignsToTop = stacksControlsBelowScreen || spansBothSides
+        screenController.alignsToTop = stacksControlsBelowScreen || spansBothSides || keyboardSharesScreenPane
         layoutVirtualPad()
         virtualPad.usesKeys = padUsesCursorKeys
         padOutputButton.setTitle(padUsesCursorKeys ? "KEY" : (usesCyberStick ? "CYB" : "JOY"), for: .normal)
@@ -1497,23 +1521,37 @@ final class GameViewController: UIViewController {
         lastPadBits = bits
     }
 
+    /// The keyboard is up with neither the fold nor free space below the screen to put it on.
+    private var keyboardSharesScreenPane: Bool {
+        !fullKeyboard.isHidden && !isSplit && !stacksControlsBelowScreen
+    }
+
+    @objc private func toggleKeyboard() {
+        showsKeyboard.toggle()
+    }
+
     @objc private func toggleInputMode() {
         inputMode = (inputMode == .mouse) ? .pad : .mouse
         UserDefaults.standard.set(inputMode == .pad, forKey: Self.virtualPadDefaultsKey)
     }
 
     private func applyInputMode() {
-        // Upright inner display: the picker chooses the lower part. Elsewhere the
-        // round button switches between the pad and the (touch) mouse.
+        // Upright inner display: the picker chooses the lower part. Elsewhere the round
+        // buttons switch between the pad and the (touch) mouse, and bring up the keyboard.
         let surface: InnerPanel
         if isUprightInnerDisplay {
             surface = innerPanel
+        } else if showsKeyboard {
+            surface = .keyboard
         } else {
             surface = inputMode == .pad ? .pad : .trackpad
         }
         innerPanelPicker.setHiddenInStackView(!isUprightInnerDisplay)
         innerPanelPicker.selection = innerPanel
-        inputModeButton.setHiddenInStackView(isUprightInnerDisplay)
+        inputModeButton.setHiddenInStackView(isUprightInnerDisplay || surface == .keyboard)
+        keyboardButton.isHidden = isUprightInnerDisplay
+        keyboardButton.backgroundColor = UIColor.white.withAlphaComponent(surface == .keyboard ? 0.35 : 0.12)
+        keyboardButton.accessibilityLabel = surface == .keyboard ? "キーボードを隠す" : "キーボードを表示"
 
         // The lamps sit at the top edge of the "keyboard"; the book posture has the drive bay instead.
         lampStrip.isHidden = !isUprightInnerDisplay
@@ -1529,6 +1567,11 @@ final class GameViewController: UIViewController {
         if surface != .keyboard {
             fullKeyboard.releaseAll()
         }
+        // Deactivate before activating, as above.
+        let sharesPane = keyboardSharesScreenPane
+        (sharesPane ? keyboardTopToSurface : keyboardLowerHalf)?.isActive = false
+        (sharesPane ? keyboardLowerHalf : keyboardTopToSurface)?.isActive = true
+        screenController.leavesRoomForKeyboard = sharesPane
 
         // The screen stays a touch mouse unless the pad is shown.
         let isPad = surface == .pad
