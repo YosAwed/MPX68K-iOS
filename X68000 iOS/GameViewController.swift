@@ -1326,13 +1326,20 @@ final class GameViewController: UIViewController {
         return string.isEmpty ? nil : URL(fileURLWithPath: string)
     }
 
-    private func presentDiskLibrary(kind: DiskLibraryViewController.Kind, drive: Int) {
+    /// `boots` starts the machine from the disk, for the prompt for a boot disk.
+    private func presentDiskLibrary(kind: DiskLibraryViewController.Kind, drive: Int, boots: Bool = false) {
         let title = kind == .floppy ? "ドライブ\(drive)に入れるディスク" : "接続するハードディスク"
         let mounted = kind == .floppy ? mountedFloppyURL(drive) : mountedHardDiskURL()
         let library = DiskLibraryViewController(
             title: title, kind: kind, mountedURL: mounted,
-            onSelect: { [weak self] url in self?.mount(url, kind: kind, drive: drive) },
-            onImport: { [weak self] in self?.importDisks(kind: kind, drive: drive) })
+            onSelect: { [weak self] url in self?.mount(url, kind: kind, drive: drive, boots: boots) },
+            onImport: { [weak self] in
+                if boots {
+                    self?.presentDiskPicker()
+                } else {
+                    self?.importDisks(kind: kind, drive: drive)
+                }
+            })
         let navigation = UINavigationController(rootViewController: library)
         if let sheet = navigation.sheetPresentationController {
             sheet.detents = [.medium(), .large()]
@@ -1618,6 +1625,11 @@ final class GameViewController: UIViewController {
             title: "起動ディスクを選択してください",
             message: "ディスクイメージ（.xdf / .dim / .d88 / .hdf など）を選ぶと起動します。",
             preferredStyle: .alert)
+        if !DiskLibraryViewController.diskImages(of: .floppy).isEmpty {
+            alert.addAction(UIAlertAction(title: "ディスク一覧から選択…", style: .default) { [weak self] _ in
+                self?.presentDiskLibrary(kind: .floppy, drive: 0, boots: true)
+            })
+        }
         alert.addAction(UIAlertAction(title: "ファイルを選択…", style: .default) { [weak self] _ in
             self?.presentDiskPicker()
         })

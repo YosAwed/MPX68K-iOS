@@ -162,3 +162,15 @@ provenance of the third-party code vendored in this repository.
 - **Use**: Not included in the repository or the app. The app downloads it,
   unmodified, only when the user asks for it. The synthesizer that plays it
   (`X68000 Shared/SoundFont/`) is MPX68K's own code.
+
+## Bundled disks
+
+- **Location**: `tools/bundled-disks/`, `tools/tankduel/tankduel.xdf`
+- **Programs**: HARBOR RAID, MIDITEST and TANK DUEL, by the author of MPX68K.
+- **Halfling68k 0.1** (<https://github.com/yunkya2/halfling68k>) boots HARBOR RAID
+  and MIDITEST. Copyright (c) 2026 Yuichi Nakamura (@yunkya2), MIT; includes
+  FatFs R0.15, Copyright (C) 2022, ChaN. Full text is in
+  `LICENSES/THIRD_PARTY_NOTICES.txt`.
+- **newlib** is linked into both programs through elf2x68k; see
+  `LICENSES/COPYING.NEWLIB.txt`.
+- No Human68k files are included.

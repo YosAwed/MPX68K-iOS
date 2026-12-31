@@ -1,8 +1,8 @@
 # MPX68K Privacy Policy
 
-Effective date: December 30, 2026
+Effective date: December 31, 2026
 
-MPX68K is a macOS X68000 emulator developed by Yoshiharu "Awed" DEWA. This policy explains how MPX68K handles information.
+MPX68K is an X68000 emulator for macOS, iPhone, and iPad developed by Yoshiharu "Awed" DEWA. This policy explains how MPX68K handles information.
 
 ## Data collection
 
@@ -10,11 +10,11 @@ MPX68K does not require an account and does not include advertising, user tracki
 
 ## Local files and user-provided content
 
-ROM files, disk images, settings, screenshots, screen recordings, and other files selected or created by the user are handled locally on the user's Mac. MPX68K does not upload these files to the developer. Users are responsible for using only content they own or are legally authorized to use.
+ROM files, disk images, settings, screenshots, screen recordings, and other files selected or created by the user are handled locally on the user's device. MPX68K does not upload these files to the developer. Users are responsible for using only content they own or are legally authorized to use.
 
 ## iCloud Drive
 
-MPX68K can access documents in iCloud Drive when the user chooses to use that feature. Those files are stored and synchronized through the user's Apple Account and Apple's services. The developer does not operate an iCloud server and does not have access to the user's private iCloud Drive files. Apple's handling of this data is governed by Apple's privacy policy.
+MPX68K can access documents in iCloud Drive (on iPhone and iPad, only those picked in the system file picker) when the user chooses to use that feature. Those files are stored and synchronized through the user's Apple Account and Apple's services. The developer does not operate an iCloud server and does not have access to the user's private iCloud Drive files. Apple's handling of this data is governed by Apple's privacy policy.
 
 ## Optional IPL-ROM download
 
@@ -24,13 +24,17 @@ If `IPLROM.DAT` is not installed, MPX68K offers an optional, user-initiated down
 
 If the ROMs of an internal MIDI sound module are not installed, MPX68K for iOS offers an optional, user-initiated download of the free MuseScore_General SoundFont from `ftp.osuosl.org` over HTTPS. MPX68K sends only a standard HTTP request with no personal data, verifies the file against a fixed SHA-256 digest, and saves it locally. Standard network access logs on that server are governed by its operator's own practices.
 
+## Local network (iPhone and iPad)
+
+The optional RS-232C cross-cable feature finds and connects to another device running MPX68K on the local network. It is off until the user turns it on. The two devices exchange only the emulated serial data directly with each other; nothing is sent to the developer.
+
 ## Diagnostics and support
 
 MPX68K keeps its application logs locally. The developer receives diagnostic information only when the user explicitly shares it or elects to share diagnostics through Apple's services. If the user contacts support through GitHub, GitHub processes that interaction under GitHub's privacy policy.
 
 ## Data retention and deletion
 
-Because MPX68K does not maintain a developer-operated account or server, the developer retains no personal data from the app. Users can remove local data by deleting the relevant files or the app, and can manage iCloud Drive files through Finder or their Apple Account.
+Because MPX68K does not maintain a developer-operated account or server, the developer retains no personal data from the app. Users can remove local data by deleting the relevant files or the app, and can manage iCloud Drive files through Finder, the Files app, or their Apple Account.
 
 ## Children's privacy
 
@@ -48,9 +52,9 @@ For privacy questions, contact Yoshiharu "Awed" DEWA at [yosawed@mac.com](mailto
 
 # MPX68K プライバシーポリシー
 
-施行日：2026年12月30日
+施行日：2026年12月31日
 
-MPX68Kは、Yoshiharu "Awed" DEWAが開発するmacOS向けX68000エミュレータです。本ポリシーでは、MPX68Kにおける情報の取り扱いについて説明します。
+MPX68Kは、Yoshiharu "Awed" DEWAが開発するmacOS、iPhone、iPad向けのX68000エミュレータです。本ポリシーでは、MPX68Kにおける情報の取り扱いについて説明します。
 
 ## データ収集
 
@@ -58,11 +62,11 @@ MPX68Kはアカウント登録を必要とせず、広告、ユーザー追跡�
 
 ## ローカルファイルとユーザー提供コンテンツ
 
-ユーザーが選択または作成したROMファイル、ディスクイメージ、設定、スクリーンショット、画面収録その他のファイルは、ユーザーのMac上でローカルに処理されます。MPX68Kがこれらのファイルを開発者へアップロードすることはありません。ユーザーは、自ら所有するか、適法な利用許諾を得たコンテンツのみを使用する責任を負います。
+ユーザーが選択または作成したROMファイル、ディスクイメージ、設定、スクリーンショット、画面収録その他のファイルは、ユーザーの端末上でローカルに処理されます。MPX68Kがこれらのファイルを開発者へアップロードすることはありません。ユーザーは、自ら所有するか、適法な利用許諾を得たコンテンツのみを使用する責任を負います。
 
 ## iCloud Drive
 
-MPX68Kは、ユーザーが選択した場合にiCloud Drive内の書類へアクセスできます。これらのファイルは、ユーザーのApple AccountとAppleのサービスを通じて保存・同期されます。開発者はiCloudサーバーを運用しておらず、ユーザーの非公開iCloud Driveファイルへアクセスできません。Appleによるデータの取り扱いにはAppleのプライバシーポリシーが適用されます。
+MPX68Kは、ユーザーが選択した場合にiCloud Drive内の書類へアクセスできます（iPhoneとiPadでは、システムのファイル選択画面で選んだものに限ります）。これらのファイルは、ユーザーのApple AccountとAppleのサービスを通じて保存・同期されます。開発者はiCloudサーバーを運用しておらず、ユーザーの非公開iCloud Driveファイルへアクセスできません。Appleによるデータの取り扱いにはAppleのプライバシーポリシーが適用されます。
 
 ## オプションの IPL-ROM ダウンロード
 
@@ -72,13 +76,17 @@ MPX68Kは、ユーザーが選択した場合にiCloud Drive内の書類へア�
 
 内蔵 MIDI 音源の ROM が未導入の場合、MPX68K for iOS はユーザーの明示的な操作により、フリーの SoundFont「MuseScore_General」を `ftp.osuosl.org` から HTTPS でダウンロードする選択肢を提供します。送信されるのは通常の HTTP リクエストのみで個人データは含まれず、取得したファイルは固定の SHA-256 で照合してローカルに保存します。サーバー側のアクセスログ等の取り扱いは運営者の運用に従います。
 
+## ローカルネットワーク（iPhone・iPad）
+
+オプションの RS-232C 対戦ケーブル機能は、同じローカルネットワークにある、MPX68K が動作中の別の端末を探して接続します。ユーザーがオンにするまで動作しません。2 台の端末は、エミュレートしたシリアル通信のデータだけを直接やり取りし、開発者には何も送信しません。
+
 ## 診断情報とサポート
 
 MPX68Kのアプリケーションログはローカルに保存されます。開発者が診断情報を受け取るのは、ユーザーが明示的に共有した場合、またはAppleのサービスを通じた診断情報共有を選択した場合に限られます。GitHub経由でサポートへ連絡した場合、そのやり取りにはGitHubのプライバシーポリシーが適用されます。
 
 ## データの保持と削除
 
-MPX68Kには開発者が運用するアカウントやサーバーがないため、開発者はアプリ由来の個人データを保持しません。ユーザーは、該当ファイルまたはアプリを削除することでローカルデータを削除でき、iCloud DriveのファイルはFinderまたはApple Accountから管理できます。
+MPX68Kには開発者が運用するアカウントやサーバーがないため、開発者はアプリ由来の個人データを保持しません。ユーザーは、該当ファイルまたはアプリを削除することでローカルデータを削除でき、iCloud DriveのファイルはFinder、「ファイル」アプリ、またはApple Accountから管理できます。
 
 ## 子どものプライバシー
 

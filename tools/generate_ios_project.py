@@ -49,6 +49,7 @@ IOS_SOURCES = [
     f"{IOS_DIR}/DuoPanels.swift",
     f"{IOS_DIR}/SoundMonitorView.swift",
     f"{IOS_DIR}/DiskLibraryViewController.swift",
+    f"{IOS_DIR}/BundledDisks.swift",
     f"{IOS_DIR}/RS232CLink.swift",
     f"{IOS_DIR}/GeographSealLink.swift",
 ]
@@ -60,6 +61,10 @@ IOS_RESOURCES = [
     "ATTRIBUTION.md",
     "LICENSES/THIRD_PARTY_NOTICES.txt",
     "LICENSES/kero_src.txt",
+    "LICENSES/COPYING.NEWLIB.txt",
+    "tools/tankduel/tankduel.xdf",
+    "tools/bundled-disks/harborraid.xdf",
+    "tools/bundled-disks/miditest.xdf",
     "X68000 Shared/px68k/fmgen/readme.txt",
     "X68000 Shared/px68k/fmgen/MODIFICATIONS.md",
     "X68000 Shared/MT32/COPYING.LESSER.txt",
