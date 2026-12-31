@@ -6,7 +6,7 @@ App Store Connect のアプリ「MPX68K for iOS」（Apple ID 6848495903、Bundl
 
 | 項目 | 内容 |
 |---|---|
-| バージョン / ビルド | 1.0 / 11 |
+| バージョン / ビルド | 1.0 / 12 |
 | 価格 | **無料**（WinX68k と fmgen の条件により、有料配布・アプリ内課金・広告は不可） |
 | カテゴリ | ゲーム（第 2: ユーティリティ） |
 | サブタイトル | X68000 エミュレータ |
@@ -80,6 +80,7 @@ How to test (the UI is in Japanese):
 2. If asked for CGROM.DAT, tap "内蔵フォントで起動" (Start with the built-in font).
 3. In "起動ディスクを選択してください" (Choose a boot disk), tap "ディスク一覧から選択…" (Choose from the disk list), then HARBOR RAID.xdf. The game starts in a few seconds and plays a demo by itself. Tap the game controller button to show the virtual pad.
 4. To change disks, tap the disk button.
+5. MIDITEST asks for a sound module first: tap the keyboard button at the left (on iPad in portrait, the keyboard icon below the screen), then press 1 or 2 on the X68000 keyboard. It is silent until a SoundFont is downloaded: disk button > "MIDI：…" > "内蔵 SC-55" or "内蔵 MT-32".
 
 The three bundled disks (HARBOR RAID, TANKDUEL, MIDITEST) are original programs by the developer. Two of them boot with Halfling68k, an MIT-licensed open-source OS. Halfling68k is the only third-party software on the disks; no third-party games and no Human68k files are included or offered.
 
