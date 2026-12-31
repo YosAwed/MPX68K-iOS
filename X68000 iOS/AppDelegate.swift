@@ -13,6 +13,7 @@ import AVFoundation
 final class AppDelegate: UIResponder, UIApplicationDelegate {
 
     func application(_ application: UIApplication, didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]?) -> Bool {
+        BundledDisks.installIfNeeded()
         configureAudioSession()
         // The toggle is changed in the Settings app, so look at it again on every return.
         NotificationCenter.default.addObserver(forName: UIApplication.didBecomeActiveNotification,

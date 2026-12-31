@@ -63,6 +63,8 @@ On My iPhone (or On My iPad)
 
 Put disk images in the same `MPX68K` folder. Open the in-app disk menu to select an image, or choose **Other Locations…** to import one from Files or another file provider. The app recognizes floppy and hard disk images by their extensions.
 
+Three disks come with the app so you can try it right away: the shooter **HARBOR RAID**, the two-player game **TANKDUEL** ([details](tools/tankduel/README.md)), and **MIDITEST**, a MIDI demo for the SC-55 / MT-32. They are copied to the `MPX68K` folder at the first launch and appear under **ディスク一覧から選択…** in the boot disk prompt and in the disk menu. You can delete them; deleted ones do not come back ([about the bundled disks](tools/bundled-disks/README.md)).
+
 ROM files are copyrighted. Obtain and use them only from sources you are authorized to use. Do not add ROM images to this repository or distribute them with the app.
 
 ### Optional MIDI sound modules

@@ -20,6 +20,9 @@ component.
 | AnalogJoystick | `X68000 Shared/TAAnalogJoyStick.swift` | Dmitriy Mitrophanskiy | MIT. Full text is in `LICENSES/THIRD_PARTY_NOTICES.txt`. |
 | Munt libmt32emu (internal MT-32 sound module) | `X68000 Shared/MT32/mt32emu/` | Dean Beeler, Jerome Fisher, Sergey V. Mikayev (2003–2026); SHA-1 by Micael Hildenborg (2011) | LGPL-2.1-or-later (see `X68000 Shared/MT32/COPYING.LESSER.txt`); SHA-1 is 3-clause BSD (see `LICENSES/THIRD_PARTY_NOTICES.txt`). |
 | Internal SC-55 sound module | `X68000 Shared/SC55Native/`, `X68000 Shared/SC55/` | YosAwed and contributors | MPX68K's own code; distributed under the terms compatible with the components above |
+| Halfling68k 0.1 (on the bundled disks HARBOR RAID and MIDITEST) | `tools/bundled-disks/` | Yuichi Nakamura (2026); includes FatFs R0.15 by ChaN | MIT; FatFs license. Full text is in `LICENSES/THIRD_PARTY_NOTICES.txt`. |
+| newlib (linked into the programs on those two disks) | `tools/bundled-disks/` | Red Hat, Inc., the University of California, and others | BSD-style and similar permissive licenses (see `LICENSES/COPYING.NEWLIB.txt`) |
+| Bundled programs HARBOR RAID, MIDITEST and TANK DUEL | `tools/bundled-disks/`, `tools/tankduel/` | YosAwed and contributors | The author's own programs, distributed with MPX68K |
 | MPX68K Swift application layer and modifications | `X68000 Shared/`, `X68000 iOS/`, `X68000 macOS/` | GOROman, YosAwed, and contributors | Distributed under the terms compatible with the components above |
 
 ## Note on the combined work

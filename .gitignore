@@ -167,3 +167,6 @@ tests/core/_test_image.d88
 !/tools/sprite-buserr-test/spbetest.xdf
 !/tools/sysport-test/sysporttest.xdf
 !/tools/tankduel/tankduel.xdf
+# Shipped in the app (tools/bundled-disks/README.md); no Human68k files.
+!/tools/bundled-disks/harborraid.xdf
+!/tools/bundled-disks/miditest.xdf

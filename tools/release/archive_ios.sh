@@ -30,7 +30,7 @@ xcodebuild -project 'MPX68K iOS.xcodeproj' -scheme 'MPX68K iOS' \
 
 app="$archive/Products/Applications/MPX68K.app"
 codesign --verify --strict "$app"
-for resource in PrivacyInfo.xcprivacy LICENSE ATTRIBUTION.md THIRD_PARTY_NOTICES.txt kero_src.txt readme.txt MODIFICATIONS.md COPYING.LESSER.txt; do
+for resource in PrivacyInfo.xcprivacy LICENSE ATTRIBUTION.md THIRD_PARTY_NOTICES.txt kero_src.txt COPYING.NEWLIB.txt readme.txt MODIFICATIONS.md COPYING.LESSER.txt; do
     if [ ! -s "$app/$resource" ]; then
         echo "error: missing archive resource: $resource" >&2
         exit 1
@@ -41,9 +41,18 @@ if [ -e "$app/GPL-2.0.txt" ]; then
     exit 1
 fi
 plutil -lint "$app/PrivacyInfo.xcprivacy"
+# The bundled disks must be the committed ones, and nothing else may slip in.
+for disk in tools/tankduel/tankduel.xdf tools/bundled-disks/harborraid.xdf tools/bundled-disks/miditest.xdf; do
+    committed=$(git rev-parse --verify "HEAD:$disk")
+    if [ "$(git hash-object --no-filters "$app/$(basename "$disk")")" != "$committed" ]; then
+        echo "error: bundled disk is missing or differs: $disk" >&2
+        exit 1
+    fi
+done
 media=$(find "$app" \( -iname '*.rom' -o -iname '*.bin' -o -iname '*.dat' \
     -o -iname '*.dim' -o -iname '*.xdf' -o -iname '*.2hd' -o -iname '*.d88' \
-    -o -iname '*.hdm' -o -iname '*.hdf' -o -iname '*.hds' \) -print)
+    -o -iname '*.hdm' -o -iname '*.hdf' -o -iname '*.hds' \) \
+    ! -path "$app/tankduel.xdf" ! -path "$app/harborraid.xdf" ! -path "$app/miditest.xdf" -print)
 if [ -n "$media" ]; then
     printf 'error: unexpected ROM or disk image candidates in archive:\n%s\n' "$media" >&2
     exit 1

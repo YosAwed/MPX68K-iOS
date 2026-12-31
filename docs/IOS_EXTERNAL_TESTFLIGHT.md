@@ -1,6 +1,6 @@
 # MPX68K for iOS 外部 TestFlight 用の書き出し
 
-[送信済みビルド](IOS_HANDOFF.md#送信済みのビルド) と [App Store Connect の一覧](https://appstoreconnect.apple.com/teams/d9618ff6-36ae-4a9c-b46a-c8bcc74e63c0/apps/6848495903/testflight/ios) を照合し、未使用の番号を選ぶ。ビルド 7 の後に TANK DUEL の同梱を廃止した。ビルド 4・7 のテスト内容や審査メモにあったサンプル起動手順は使わない。
+[送信済みビルド](IOS_HANDOFF.md#送信済みのビルド) と [App Store Connect の一覧](https://appstoreconnect.apple.com/teams/d9618ff6-36ae-4a9c-b46a-c8bcc74e63c0/apps/6848495903/testflight/ios) を照合し、未使用の番号を選ぶ。ビルド 8〜10 にはディスクが入っていない。ビルド 11 以降は 3 枚を同梱し、「ディスク一覧から選択…」で起動する（[同梱ディスク](../tools/bundled-disks/README.md)）。ビルド 4・7 のテスト内容や審査メモにあった「TANK DUEL を試す」の手順は使わない。
 
 ## 署名環境がある Mac で IPA を書き出す
 
@@ -30,4 +30,4 @@
 
 - [開発引き継ぎ](IOS_HANDOFF.md) の Debug / Release と起動・入力・復帰の確認に加え、`make -C tests/core`、`make -C tests/sc55`、`sh tests/romsetup/run-host-tests.sh` を実行する。Swift の ROM テストには macOS が必要。
 - GVRAM 高速クリア後の表示復帰、SC-55 の発音とパネル表示、IPL-ROM の受信上限・許諾辞退・既存ファイル保護を確認する。初回起動では内蔵フォントを選択し、利用できる起動ディスクを手動で取り込む。実行できない項目は未確認と記録する。
-- 配布前に署名、バージョン、プライバシーマニフェスト、ライセンス文書、ROM・ディスクの混入がないことを確認する。アップロード、審査提出、テスターへの通知は書き出しと別に行う。
+- 配布前に署名、バージョン、プライバシーマニフェスト、ライセンス文書、同梱の 3 枚以外に ROM・ディスクの混入がないことを確認する。アップロード、審査提出、テスターへの通知は書き出しと別に行う。
