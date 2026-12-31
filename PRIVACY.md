@@ -26,7 +26,7 @@ If the ROMs of an internal MIDI sound module are not installed, MPX68K for iOS o
 
 ## Local network (iPhone and iPad)
 
-The optional RS-232C cross-cable feature finds and connects to another device running MPX68K on the local network. It is off until the user turns it on. The two devices exchange only the emulated serial data directly with each other; nothing is sent to the developer.
+The optional RS-232C cross-cable feature finds and connects to another device running MPX68K on the local network. It is off until the user turns it on. While it is on, the app announces the device name and a random ID on the local network (Bonjour) so that the other device can find it, and sends the device name when it connects. After that, the two devices exchange the emulated serial data directly with each other. Nothing is sent to the developer.
 
 ## Diagnostics and support
 
@@ -78,7 +78,7 @@ MPX68Kは、ユーザーが選択した場合にiCloud Drive内の書類へア�
 
 ## ローカルネットワーク（iPhone・iPad）
 
-オプションの RS-232C 対戦ケーブル機能は、同じローカルネットワークにある、MPX68K が動作中の別の端末を探して接続します。ユーザーがオンにするまで動作しません。2 台の端末は、エミュレートしたシリアル通信のデータだけを直接やり取りし、開発者には何も送信しません。
+オプションの RS-232C 対戦ケーブル機能は、同じローカルネットワークにある、MPX68K が動作中の別の端末を探して接続します。ユーザーがオンにするまで動作しません。オンの間は、相手の端末が見つけられるように、端末名とランダムな ID をローカルネットワークに知らせ（Bonjour）、接続時に端末名を相手へ送ります。その後、2 台の端末はエミュレートしたシリアル通信のデータを直接やり取りします。開発者には何も送信しません。
 
 ## 診断情報とサポート
 

@@ -10,7 +10,7 @@ App Store Connect のアプリ「MPX68K for iOS」（Apple ID 6848495903、Bundl
 | 価格 | **無料**（WinX68k と fmgen の条件により、有料配布・アプリ内課金・広告は不可） |
 | カテゴリ | ゲーム（第 2: ユーティリティ） |
 | サブタイトル | X68000 エミュレータ |
-| キーワード | `X68000,X68k,エミュレータ,レトロPC,レトロゲーム,FM音源,MIDI,SC-55,MT-32,emulator,retro` |
+| キーワード | `X68000,X68k,エミュレータ,レトロPC,レトロゲーム,FM音源,MIDI,ADPCM,パソコン,emulator,retro`（App Store Connect の残り表示は文字数で数える。他社の商標は入れない） |
 | サポート URL | https://github.com/YosAwed/MPX68K-iOS/issues |
 | マーケティング URL | https://github.com/YosAwed/MPX68K-iOS |
 | プライバシーポリシー URL | https://github.com/YosAwed/MPX68K-iOS/blob/master/PRIVACY.md |
@@ -81,7 +81,7 @@ How to test (the UI is in Japanese):
 3. In "起動ディスクを選択してください" (Choose a boot disk), tap "ディスク一覧から選択…" (Choose from the disk list), then HARBOR RAID.xdf. The game starts in a few seconds and plays a demo by itself. Tap the game controller button to show the virtual pad.
 4. To change disks, tap the disk button.
 
-The three bundled disks (HARBOR RAID, TANKDUEL, MIDITEST) are original programs by the developer. Two of them boot with Halfling68k, an MIT-licensed open-source OS. No third-party games or system software are included or offered.
+The three bundled disks (HARBOR RAID, TANKDUEL, MIDITEST) are original programs by the developer. Two of them boot with Halfling68k, an MIT-licensed open-source OS. Halfling68k is the only third-party software on the disks; no third-party games and no Human68k files are included or offered.
 
 HTTP exception: retropc.net, where the IPL-ROM is published, does not offer it over HTTPS. The app uses HTTP for that one download and checks the ROM and license text against fixed SHA-256 digests.
 
@@ -92,7 +92,7 @@ Background audio: used only when the user turns on "continue in the background" 
 
 ## 提出の手順
 
-1. `sh tools/release/archive_ios.sh 11` でアーカイブを作り、`TestFlightExternalExport.plist` で書き出す（[手順](IOS_EXTERNAL_TESTFLIGHT.md)）。内部専用の `TestFlightInternalOnly.plist` で送ったビルドはストアに出せない。
+1. [外部配布用の手順](IOS_EXTERNAL_TESTFLIGHT.md)を 1 回だけ通して、アーカイブの作成と `TestFlightExternalExport.plist` での書き出しをする（`archive_ios.sh` は同じ番号のアーカイブがあると止まる）。内部専用の `TestFlightInternalOnly.plist` で送ったビルドはストアに出せない。
 2. ビルドを App Store Connect に送信し、処理が終わったらバージョン 1.0 に選ぶ。
 3. 上の掲載情報、スクリーンショット、年齢制限、App のプライバシー、審査メモを入れて「審査へ提出」。
 4. `IOS_HANDOFF.md` の「送信済みのビルド」に追記する。

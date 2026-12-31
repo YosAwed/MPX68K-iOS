@@ -43,7 +43,8 @@ fi
 plutil -lint "$app/PrivacyInfo.xcprivacy"
 # The bundled disks must be the committed ones, and nothing else may slip in.
 for disk in tools/tankduel/tankduel.xdf tools/bundled-disks/harborraid.xdf tools/bundled-disks/miditest.xdf; do
-    if ! cmp "$disk" "$app/$(basename "$disk")"; then
+    committed=$(git rev-parse --verify "HEAD:$disk")
+    if [ "$(git hash-object --no-filters "$app/$(basename "$disk")")" != "$committed" ]; then
         echo "error: bundled disk is missing or differs: $disk" >&2
         exit 1
     fi
